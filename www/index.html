@@ -8,8 +8,6 @@
 
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 
-<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-
 <meta name="application-name" content="CryptoScr">
 <meta name="apple-mobile-web-app-title" content="CryptoScr">
 
@@ -1344,23 +1342,6 @@ header{
     }
 }
 
-
-/* SCREEN CHART ANALYZER */
-.screen-analyzer-btn{border:1px solid #2b684d;background:#102219;color:#55d99a;border-radius:7px;padding:6px 9px;font-size:10px;font-weight:800}
-.screen-analyzer{position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;padding:12px}
-.screen-analyzer.open{display:flex}
-.screen-analyzer-box{width:min(680px,100%);max-height:94%;overflow:auto;background:#11151b;border:1px solid #303842;border-radius:14px;padding:14px;box-shadow:0 15px 60px #000}
-.sa-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:900;font-size:15px}
-.sa-close{background:#252b33;color:#ddd;border:0;border-radius:7px;padding:7px 11px}
-.sa-status{margin:10px 0;padding:10px;border-radius:8px;background:#27191a;color:#ff6870;border:1px solid #633036;font-size:12px;font-weight:800}
-.sa-status.found{background:#10251b;color:#55d99a;border-color:#286346}
-.sa-note{font-size:10px;line-height:1.5;color:#9aa3ae;margin:8px 0}
-.sa-actions{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}
-.sa-actions button,.sa-actions label{border:1px solid #343c47;background:#1a2028;color:#e8edf2;border-radius:7px;padding:8px 10px;font-size:11px;font-weight:700}
-.sa-actions input{display:none}
-#saCanvas{display:block;width:100%;height:auto;max-height:48vh;object-fit:contain;background:#080a0d;border:1px solid #29313b;border-radius:8px;touch-action:none}
-.sa-result{background:#0a0d11;border:1px solid #252d36;border-radius:8px;padding:10px;margin-top:9px;font-size:11px;line-height:1.5;color:#c6cdd6}
-
 </style>
 </head>
 
@@ -1429,8 +1410,6 @@ class="settings-btn"
 onclick="openChartSettingsModal()">
 🎨 Настройки графика
 </button>
-
-<button class="screen-analyzer-btn" onclick="openScreenAnalyzer()">👁 Анализатор графика</button>
 
 <span
 class="api-status"
@@ -1633,7 +1612,24 @@ id="monitorModal">
 class="modal-input"
 id="monitorInput"
 placeholder="BTCUSDT / AUDCAD / EURUSD"
+oninput="poSuggest('monitor')"
 >
+
+<select
+class="modal-input"
+id="monitorSource"
+style="margin-top:6px;"
+onchange="poSuggest('monitor')">
+
+<option value="std">Источник: Binance / Finnhub / Twelve Data</option>
+<option value="pocket">Источник: Pocket Option</option>
+
+</select>
+
+<div
+id="monitorPoList"
+style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
+</div>
 
 <div
 class="tf-select"
@@ -1839,9 +1835,9 @@ Pocket Option <span>· свой счёт, неофициально</span>
 </div>
 
 <div class="api-settings-note" style="margin-top:0;">
-Вставь целиком строку с auth-фреймом (начинается на
-<code>42["auth",...</code>), которую достал из своего
-браузера. Включается на отдельных карточках кнопкой 📡.
+Строка <code>42["auth",…]</code> из браузера: F12 → Network → WS →
+Messages. Лучше с демо-счёта — приложению нужны только котировки.
+Хранится только в этом приложении. Включается кнопкой 📡 на карточке.
 </div>
 
 <div
@@ -1871,7 +1867,34 @@ style="margin-top:8px;">
 
 <div
 id="pocketStatus"
-style="margin-top:6px;font-size:9px;color:#8B9099;">
+style="margin-top:6px;font-size:10px;line-height:1.4;color:#8B9099;">
+</div>
+
+<div
+id="pocketInfo"
+style="margin-top:4px;font-size:9px;line-height:1.5;color:#767C87;">
+</div>
+
+<div
+id="pocketActions"
+style="display:none;gap:6px;margin-top:8px;flex-wrap:wrap;">
+
+<button class="apply-btn" style="padding:6px 10px;font-size:10px;" onclick="retryPocketOption()">↻ Переподключить</button>
+<button class="apply-btn" style="padding:6px 10px;font-size:10px;" onclick="poCheckMyIp()">🌐 Мой IP</button>
+<button class="apply-btn" style="padding:6px 10px;font-size:10px;" onclick="togglePocketLog()">📋 Журнал</button>
+
+</div>
+
+<div
+id="pocketLogBox"
+style="display:none;margin-top:6px;">
+
+<pre
+id="pocketLogPre"
+style="max-height:150px;overflow:auto;background:#0A0B0E;border:1px solid #20242B;border-radius:8px;padding:6px;font-size:8px;line-height:1.4;color:#8B9099;white-space:pre-wrap;word-break:break-all;user-select:text;"></pre>
+
+<button class="apply-btn" style="margin-top:6px;padding:6px 10px;font-size:10px;" onclick="copyPocketLog()">Копировать журнал</button>
+
 </div>
 
 </div>
@@ -1951,9 +1974,9 @@ id="chartSettingsModal">
 <div id="csTab-analysis" class="cs-tab-content">
 
 <div class="api-settings-note">
-Можно выбрать сразу несколько — тапай, чтобы включить/выключить
-(минимум одна должна остаться). Score усредняется, факторы
-объединяются без повторов. Применяется везде — и «Графики», и «Сигналы».
+Можно выбрать несколько: score усредняется, факторы объединяются.
+Хотя бы одна остаётся включённой. Действует везде: «Графики», «Сигналы»
+и бэктест.
 </div>
 
 <div
@@ -1967,12 +1990,10 @@ style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
 <div id="csTab-markers" class="cs-tab-content" style="display:none;">
 
 <div class="api-settings-note">
-Что рисовать поверх свечей. Макросы — подсвечивают
-прошедшие ICT-окна времени на истории свечей. Order Flow —
-упрощённый прокси по телу свечей (настоящей дельты объёма по
-тикам у нас нет). Если включить сразу всё — график станет
-нечитаемым, зоны и подписи полезут друг на друга. Рекомендую
-включать по 2-3 за раз, под то, что сейчас анализируешь.
+Что рисовать поверх свечей. Зоны — короткие отрезки от места
+появления: ордер-блок зелёный/красный, протестированный — янтарный,
+FVG — синий, ликвидность — жёлтая. Если включить всё сразу,
+подписи налезут друг на друга: лучше по 2–3 метки.
 </div>
 
 <div id="smcMarkerList" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
@@ -2017,6 +2038,64 @@ onclick="applyChartSettings()">
 
 <div
 class="modal"
+id="sourceModal">
+
+<div class="modal-box api-settings-box">
+
+<button class="modal-close-x" onclick="closeSourceModal()">✕</button>
+
+<div class="modal-title">
+📡 Источник данных
+</div>
+
+<div class="cs-tabs">
+
+<button class="cs-tab-btn active" id="srcTab-std" onclick="setSourceTab('std')">Стандартный</button>
+<button class="cs-tab-btn" id="srcTab-pocket" onclick="setSourceTab('pocket')">Pocket Option</button>
+
+</div>
+
+<div id="srcPane-std" class="cs-tab-content">
+
+<div class="api-settings-note">
+Крипта — Binance, форекс — Finnhub / Twelve Data.
+Пару вводи в поле карточки.
+</div>
+
+<button
+class="apply-btn"
+style="width:100%;margin-top:10px;padding:9px;"
+onclick="applyStdFromModal()">
+✓ Вернуть стандартный источник
+</button>
+
+</div>
+
+<div id="srcPane-pocket" class="cs-tab-content" style="display:none;">
+
+<div id="poSrcStatus" style="font-size:10px;margin-bottom:6px;"></div>
+
+<input
+class="modal-input"
+id="poSearchInput"
+placeholder="Поиск: EUR, Bitcoin, GBP/USD OTC…"
+oninput="renderPoSourceList()"
+>
+
+<div
+id="poSearchList"
+style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+
+<div
+class="modal"
 id="backtestModal">
 
 <div class="modal-box api-settings-box">
@@ -2040,27 +2119,35 @@ class="modal-input"
 id="backtestSymbolInput"
 placeholder="BTCUSDT / AUDCAD / EURUSD"
 style="margin-top:10px;"
+oninput="poSuggest('backtest')"
 >
+
+<select
+class="modal-input"
+id="backtestSource"
+style="margin-top:6px;"
+onchange="poSuggest('backtest')">
+
+<option value="std">Источник: Binance / Finnhub / Twelve Data</option>
+<option value="pocket">Источник: Pocket Option</option>
+
+</select>
+
+<div
+id="backtestPoList"
+style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
+</div>
 
 <div
 class="tf-select"
 id="backtestTfSelect">
 
 <button class="backtest-tf-option active" data-tf="1" onclick="selectBacktestTf('1',this)">1м</button>
-<button class="backtest-tf-option" data-tf="2" onclick="selectBacktestTf('2',this)">2м</button>
-<button class="backtest-tf-option" data-tf="3" onclick="selectBacktestTf('3',this)">3м</button>
-<button class="backtest-tf-option" data-tf="4" onclick="selectBacktestTf('4',this)">4м</button>
 <button class="backtest-tf-option" data-tf="5" onclick="selectBacktestTf('5',this)">5м</button>
 <button class="backtest-tf-option" data-tf="15" onclick="selectBacktestTf('15',this)">15м</button>
 <button class="backtest-tf-option" data-tf="30" onclick="selectBacktestTf('30',this)">30м</button>
 <button class="backtest-tf-option" data-tf="60" onclick="selectBacktestTf('60',this)">1ч</button>
 
-</div>
-
-<div class="api-settings-note" style="margin-top:6px;">
-2м/3м/4м — не от TradingView и не про подписку: у бирж таких
-свечей просто не существует физически, мы сами собираем их
-из 1-минутных данных (склеиваем по 2/3/4 штуки в одну свечу).
 </div>
 
 <button
@@ -2262,47 +2349,6 @@ id="journalPairClosed">
 
 </div>
 
-
-<div
-class="modal"
-id="tfStatsModal">
-
-<div class="modal-box api-settings-box">
-
-
-<button class="modal-close-x" onclick="closeTfStatsModal()">✕</button>
-<div class="modal-title">
-📈 Статистика по таймфреймам
-</div>
-
-<div
-id="tfStatsBody"
-class="factor-stats-body">
-</div>
-
-<div class="modal-actions">
-
-<button onclick="closeTfStatsModal()">
-Закрыть
-</button>
-
-</div>
-
-</div>
-
-</div>
-
-
-<div class="screen-analyzer" id="screenAnalyzer">
- <div class="screen-analyzer-box">
-  <div class="sa-head"><span>👁 Экранный анализатор графика</span><button class="sa-close" onclick="closeScreenAnalyzer()">Закрыть ✕</button></div>
-  <div class="sa-status" id="saStatus">🔴 График не обнаружен</div>
-  <div class="sa-note">Загрузи скриншот Pocket Option, затем выдели пальцем только область свечного графика — без панели CALL/PUT, меню и кнопок. В обычном HTML внутри WebView нельзя автоматически захватывать экран другого приложения; для этого нужен Android MediaProjection и системный overlay.</div>
-  <div class="sa-actions"><label>📷 Загрузить скриншот<input id="saImageInput" type="file" accept="image/*" onchange="saLoadImage(event)"></label><button onclick="saResetSelection()">Сбросить область</button><button onclick="saAnalyzeSelection()">Анализировать график</button></div>
-  <canvas id="saCanvas" width="600" height="300"></canvas>
-  <div class="sa-result" id="saResult">Ожидаю скриншот. Зелёный статус появится только после обнаружения свечных цветных элементов в выделенной области.</div>
- </div>
-</div>
 
 <script>
 
@@ -2841,10 +2887,15 @@ fh===0 || td===0;
 badge.className=
 "api-status"+(warn?" api-status-warn":"");
 
+const poPart=
+getPocketSSID()
+?" • PO "+poStateView().icon
+:"";
+
 badge.textContent=
-warn
+(warn
 ?"⚠ Проверьте ключи API"
-:"🔑 Finnhub: "+fh+" • Twelve Data: "+td;
+:"🔑 Finnhub: "+fh+" • Twelve Data: "+td)+poPart;
 
 }
 
@@ -2862,118 +2913,13 @@ document
 }
 
 
-function savePocketSSIDFromInput(){
-
-const input=
-document.getElementById(
-"pocketSsidInput"
-);
-
-const value=
-(input.value||"").trim();
-
-if(!value)
-return;
-
-savePocketSSID(value);
-
-input.value="";
-
-renderPocketStatus();
-
-poEndpointIndex=0;
-
-connectPocketOption();
-
-}
 
 
-function removePocketSSID(){
-
-localStorage.removeItem(
-"cryptoScreenPocketSSID"
-);
-
-if(poSocket){
-
-try{
-poSocket.disconnect();
-}catch(e){}
-
-poSocket=null;
-
-}
-
-poConnected=false;
-
-renderPocketStatus();
-
-updateApiStatusBadge();
-
-}
 
 
-function renderPocketStatus(){
 
-const ssid=
-getPocketSSID();
 
-const form=
-document.getElementById(
-"pocketSsidForm"
-);
 
-const list=
-document.getElementById(
-"pocketSsidList"
-);
-
-const status=
-document.getElementById(
-"pocketStatus"
-);
-
-if(!list || !form || !status)
-return;
-
-if(!ssid){
-
-form.style.display="flex";
-
-list.innerHTML=
-`<div class="empty">Нет сохранённого SSID</div>`;
-
-status.textContent="";
-
-return;
-
-}
-
-form.style.display="none";
-
-const statusText=
-poConnected
-?"🟢 Подключено • пар: "+poPairs.length
-:"🔴 Не подключено";
-
-list.innerHTML=
-`
-<div class="api-key-item">
-<div class="api-key-info">
-<span class="api-key-value">${maskApiKey(ssid)}</span>
-<span class="api-key-status">${statusText}</span>
-</div>
-<button class="api-key-remove" onclick="removePocketSSID()">✕</button>
-</div>
-`;
-
-status.textContent=
-poStatusDetail||"";
-
-status.style.color=
-poConnected?"#2BC482":"#E8A33D";
-
-}
 
 
 function closeApiSettingsModal(){
@@ -3184,6 +3130,9 @@ const symbols =
 Object.values(cards)
 .map(c=>{
 
+if(c.source==="pocket")
+return c.symbol;
+
 if(c.type==="forex")
 return c.symbol.replace("/","");
 
@@ -3194,6 +3143,23 @@ return c.symbol;
 localStorage.setItem(
 "cryptoScreenCards",
 JSON.stringify(symbols)
+);
+
+/*
+   Источник карточки (Pocket Option / стандартный) хранится
+   отдельным списком в том же порядке — иначе после перезапуска
+   карточка Pocket Option превращалась в обычную.
+*/
+
+localStorage.setItem(
+"cryptoScreenCardMeta",
+JSON.stringify(
+Object.values(cards).map(c=>
+c.source==="pocket"
+?{src:"pocket",name:c.poName||"",otc:!!c.poOtc}
+:null
+)
+)
 );
 
 }
@@ -3210,16 +3176,24 @@ grid.innerHTML="";
 defaultCoins
 .forEach((symbol,index)=>{
 
+const poMeta=
+readCardMeta()[index];
+
+const isPo=
+!!(poMeta && poMeta.src==="pocket");
+
 const clean =
 normalizeInput(symbol);
 
 const forex =
-isForexSymbol(clean);
+isPo?true:isForexSymbol(clean);
 
 const actualSymbol =
-forex
+isPo
+?symbol
+:(forex
 ?normalizeForex(clean)
-:normalizeCrypto(clean);
+:normalizeCrypto(clean));
 
 const card =
 document.createElement("div");
@@ -3250,9 +3224,11 @@ onclick="toggleFavorite(${index})">
 <div
 class="coin-name"
 id="name-${index}">
-${forex
+${isPo
+?(poMeta.name||actualSymbol)
+:(forex
 ?actualSymbol
-:actualSymbol.replace("USDT","")}
+:actualSymbol.replace("USDT",""))}
 </div>
 
 </div>
@@ -3266,13 +3242,13 @@ ${actualSymbol}
 <div
 class="market-badge ${forex?"forex":""}"
 id="market-${index}">
-${forex?"FOREX":"CRYPTO"}
+${isPo?(poMeta.otc?"OTC":"PO"):(forex?"FOREX":"CRYPTO")}
 </div>
 
 <div
-class="source-badge"
+class="source-badge${isPo?" pocket":""}"
 id="sourceLabel-${index}">
-${forex?"Finnhub/Twelve Data":"Binance"}
+${isPo?"Pocket Option":(forex?"Finnhub/Twelve Data":"Binance")}
 </div>
 
 </div>
@@ -3349,7 +3325,7 @@ id="volume-${index}">
 <input
 class="pair-input"
 id="input-${index}"
-value="${actualSymbol}"
+value="${isPo?(poMeta.name||actualSymbol):actualSymbol}"
 placeholder="BTC / AUDCAD"
 onkeydown="if(event.key==='Enter'){changePair(${index});}"
 >
@@ -3493,7 +3469,9 @@ forex
 
 interval:"5",
 
-source:"std",
+source:isPo?"pocket":"std",
+poName:isPo?(poMeta.name||""):undefined,
+poOtc:isPo?!!poMeta.otc:false,
 
 lastCandles:null,
 lastResult:null,
@@ -3531,7 +3509,7 @@ socket=null;
 
 const symbols =
 Object.values(cards)
-.filter(c=>c.type==="crypto")
+.filter(c=>c.type==="crypto" && c.source!=="pocket")
 .map(c=>c.symbol.toLowerCase());
 
 
@@ -3590,6 +3568,7 @@ Object.keys(cards)
 
 if(
 cards[index].type==="crypto" &&
+cards[index].source!=="pocket" &&
 cards[index].symbol===data.s
 ){
 
@@ -3776,11 +3755,7 @@ return price;
    в минуту, гораздо щедрее Twelve Data).
 ========================================================= */
 
-function finnhubReady(){
 
-return !!getCurrentApiKey("finnhub");
-
-}
 
 
 /*
@@ -3851,12 +3826,12 @@ function collectForexSymbols(){
 
 const fromMonitors=
 monitors
-.filter(m=>m.enabled && m.type==="forex")
+.filter(m=>m.enabled && m.type==="forex" && m.source!=="pocket")
 .map(m=>m.symbol);
 
 const fromCards=
 Object.values(cards)
-.filter(c=>c.type==="forex")
+.filter(c=>c.type==="forex" && c.source!=="pocket")
 .map(c=>c.symbol);
 
 return [...new Set([
@@ -3969,6 +3944,7 @@ Object.keys(cards)
 
 if(
 cards[index].type==="forex" &&
+cards[index].source!=="pocket" &&
 cards[index].symbol===symbol
 ){
 
@@ -4408,434 +4384,2732 @@ const SYNTHETIC_TF_FACTORS={
 
 
 /* =========================================================
-   POCKET OPTION — неофициальное подключение по SSID
+   POCKET OPTION — КЛИЕНТ (неофициальный)
 
-   У Pocket Option нет официального API и нет открытого
-   описания протокола — это лучшее приближение по образцу
-   неофициальных клиентов (socket.io, несколько региональных
-   эндпоинтов с ротацией при обрыве). Имена событий для
-   запроса свечей/списка пар ("changeSymbol","loadHistoryPeriod"
-   и т.п.) — рабочее предположение по распространённому
-   паттерну таких платформ, НЕ проверено на реальном трафике.
-   Если подключение есть, а свечи не идут — нужно поймать
-   реальный обмен сообщениями (так же, как ловили auth-фрейм)
-   и поправить имена событий здесь.
+   Свой клиент на чистом WebSocket (Engine.IO v4 + Socket.IO v4),
+   в том порядке, в каком это делает сайт и неофициальные
+   библиотеки (порядок сверен по описанию разработчиков
+   BinaryOptionsTools-v2 от 30.10.2026, когда Pocket Option
+   поменял протокол):
+
+     1. сервер → 0{...}            (Engine.IO open)
+     2. клиент → 40                (подключение к namespace)
+     3. сервер → 40{"sid":...}
+     4. клиент → 42["auth",{...}]  (SSID — отправляется КАК ЕСТЬ)
+     5. сервер → successauth       (одним кадром 42[...] или
+                                    двумя: 451-[...] + binary)
+     6. клиент → стартовый набор: assets/load, indicator/load,
+        favorite/load, price-alert/load, getBalance,
+        changeSymbol, subfor (без него сервер молчит на историю)
+     7. каждые 20 с клиент → 42["ps"], на "2" отвечает "3"
+
+   Протокол не документирован и может измениться в любой момент —
+   поэтому весь обмен пишется в журнал (без SSID).
 ========================================================= */
 
-const PO_ENDPOINTS=[
-"wss://api-spb.po.market",
-"wss://api-msk.po.market",
-"wss://api-us-south.po.market",
-"wss://api-us-north.po.market"
+const PO_HOSTS_REAL=["api-spb","api-msk","api-eu","api-fin","api-fr","api-us-north","api-us-south"];
+
+const PO_HOSTS_DEMO=["demo-api-eu"];
+
+const PO_SNAPSHOT_EVENTS=[
+["assets/load"],
+["indicator/load"],
+["favorite/load"],
+["price-alert/load"],
+["getBalance"]
 ];
 
-let poSocket=null;
-let poEndpointIndex=0;
+
+function poNormTs(t){
+
+t=Number(t);
+
+if(!isFinite(t))
+return NaN;
+
+/* миллисекунды -> секунды */
+
+if(t>1e12)
+t=t/1000;
+
+return t;
+
+}
+
+
+function poTryJSON(s){
+
+try{
+return JSON.parse(s);
+}catch(e){
+return undefined;
+}
+
+}
+
+
+/*
+   Разбор строки SSID. Если скопировано не целиком (потерялись
+   кавычки, обрезан хвост) — возвращает понятную ошибку, а не
+   шлёт серверу битый JSON (после чего он просто обрывает связь).
+*/
+
+function poParseSSID(raw){
+
+const out={ok:false,frame:"",payload:null,isDemo:false,uid:null,ip:"",ua:"",lastActivity:0,error:""};
+
+let s=String(raw==null?"":raw).trim();
+
+if(!s){
+
+out.error="Пусто";
+return out;
+
+}
+
+if(s.length>1){
+
+const a=s[0];
+const b=s[s.length-1];
+
+if((a==="'" && b==="'") || (a==="`" && b==="`") || (a==='"' && b==='"')){
+
+const inner=s.slice(1,-1).trim();
+
+if(/^(42\[|\{)/.test(inner))
+s=inner;
+
+}
+
+}
+
+let payload=null;
+
+if(s.indexOf("42[")===0){
+
+const arr=poTryJSON(s.slice(2));
+
+if(!Array.isArray(arr) || arr[0]!=="auth" || !arr[1] || typeof arr[1]!=="object"){
+
+out.error="Строка начинается на 42[, но не разбирается как [\"auth\",{...}] — скопировано не целиком или потерялись кавычки/скобки";
+
+return out;
+
+}
+
+payload=arr[1];
+
+out.frame=s;
+
+}else if(s[0]==="{"){
+
+const obj=poTryJSON(s);
+
+if(!obj || typeof obj!=="object"){
+
+out.error="Объект {...} не разбирается как JSON — скопировано не целиком";
+
+return out;
+
+}
+
+payload=obj;
+
+out.frame="42"+JSON.stringify(["auth",obj]);
+
+}else{
+
+out.error="Нужна строка целиком — она начинается на 42[\"auth\",";
+
+return out;
+
+}
+
+if(typeof payload.session!=="string" || payload.session.length<10){
+
+out.error="В строке нет поля \"session\" — скопировано не то сообщение";
+
+return out;
+
+}
+
+out.ok=true;
+out.payload=payload;
+out.isDemo=(payload.isDemo===1 || payload.isDemo===true);
+out.uid=payload.uid!==undefined?payload.uid:null;
+
+const sess=payload.session;
+
+const ip=/"ip_address";s:\d+:"([^"]*)"/.exec(sess);
+const ua=/"user_agent";s:\d+:"([^"]*)"/.exec(sess);
+const last=/"last_activity";i:(\d+)/.exec(sess);
+
+if(ip)out.ip=ip[1];
+if(ua)out.ua=ua[1];
+if(last)out.lastActivity=Number(last[1]);
+
+return out;
+
+}
+
+
+/* ---------- список активов ---------- */
+
+function poParseAssets(arr){
+
+const list=[];
+
+if(!Array.isArray(arr))
+return list;
+
+arr.forEach(a=>{
+
+if(!Array.isArray(a) || typeof a[1]!=="string")
+return;
+
+const symbol=a[1];
+
+const active=a[14]===undefined?true:(a[14]===true || a[14]===1);
+
+let periods=[];
+
+if(Array.isArray(a[15])){
+
+periods=a[15]
+.map(p=>p && typeof p==="object"?Number(p.time):Number(p))
+.filter(p=>isFinite(p) && p>0);
+
+}
+
+list.push({
+
+id:a[0],
+symbol,
+name:typeof a[2]==="string" && a[2]?a[2]:symbol,
+type:typeof a[3]==="string"?a[3]:"",
+precision:isFinite(Number(a[4]))?Number(a[4]):null,
+payout:isFinite(Number(a[5]))?Number(a[5]):null,
+active,
+periods,
+otc:/_otc$/i.test(symbol)
+
+});
+
+});
+
+list.sort((x,y)=>(x.otc===y.otc?0:(x.otc?1:-1)) || x.name.localeCompare(y.name));
+
+return list;
+
+}
+
+
+/* ---------- разбор истории ---------- */
+
+function poChooseCandleOrder(rows){
+
+/*
+   Для массивов-свечей порядок полей не документирован: чаще
+   [время, open, close, high, low], иногда [время, open, high, low,
+   close]. Выбираем вариант, где high/low реально охватывают остальное.
+*/
+
+let scoreA=0;
+let scoreB=0;
+
+rows.slice(0,50).forEach(r=>{
+
+const o=Number(r[1]);
+
+{
+const c=Number(r[2]),h=Number(r[3]),l=Number(r[4]);
+if(h>=Math.max(o,c) && l<=Math.min(o,c))scoreA++;
+}
+
+{
+const h=Number(r[2]),l=Number(r[3]),c=Number(r[4]);
+if(h>=Math.max(o,c) && l<=Math.min(o,c))scoreB++;
+}
+
+});
+
+return scoreB>scoreA?"B":"A";
+
+}
+
+
+function poParseHistoryItems(data){
+
+/* {kind:"candles"|"ticks"|"empty", items} ; candles: {t(сек),o,h,l,c,v}; ticks: {t,p} */
+
+const empty={kind:"empty",items:[]};
+
+if(!Array.isArray(data) || !data.length)
+return empty;
+
+const first=data[0];
+
+if(Array.isArray(first)){
+
+if(first.length>=5){
+
+const order=poChooseCandleOrder(data);
+
+const items=[];
+
+data.forEach(r=>{
+
+if(!Array.isArray(r))
+return;
+
+const t=poNormTs(r[0]);
+const o=Number(r[1]);
+
+let c,h,l;
+
+if(order==="A"){
+c=Number(r[2]);h=Number(r[3]);l=Number(r[4]);
+}else{
+h=Number(r[2]);l=Number(r[3]);c=Number(r[4]);
+}
+
+if([t,o,c,h,l].every(isFinite))
+items.push({t,o,h,l,c,v:isFinite(Number(r[5]))?Number(r[5]):0});
+
+});
+
+return{kind:"candles",items};
+
+}
+
+if(first.length>=2){
+
+const items=[];
+
+data.forEach(r=>{
+
+if(!Array.isArray(r))
+return;
+
+const t=poNormTs(r[0]);
+const p=Number(r[1]);
+
+if(isFinite(t) && isFinite(p))
+items.push({t,p});
+
+});
+
+return{kind:"ticks",items};
+
+}
+
+return empty;
+
+}
+
+if(first && typeof first==="object"){
+
+const isCandle=("open" in first) || ("o" in first);
+
+if(isCandle){
+
+const items=[];
+
+data.forEach(r=>{
+
+if(!r || typeof r!=="object")
+return;
+
+const t=poNormTs(r.time!==undefined?r.time:r.t);
+const o=Number(r.open!==undefined?r.open:r.o);
+const c=Number(r.close!==undefined?r.close:r.c);
+const h=Number(r.high!==undefined?r.high:r.h);
+const l=Number(r.low!==undefined?r.low:r.l);
+
+if([t,o,c,h,l].every(isFinite)){
+
+const vol=Number(r.volume!==undefined?r.volume:r.v);
+
+items.push({t,o,h,l,c,v:isFinite(vol)?vol:0});
+
+}
+
+});
+
+return{kind:"candles",items};
+
+}
+
+const items=[];
+
+data.forEach(r=>{
+
+if(!r || typeof r!=="object")
+return;
+
+const t=poNormTs(r.time!==undefined?r.time:r.t);
+const p=Number(r.price!==undefined?r.price:(r.p!==undefined?r.p:r.value));
+
+if(isFinite(t) && isFinite(p))
+items.push({t,p});
+
+});
+
+return{kind:"ticks",items};
+
+}
+
+return empty;
+
+}
+
+
+function poCompileTicks(ticks,periodSec){
+
+/* тики -> свечи периода periodSec (UTC-выравнивание) */
+
+const sorted=ticks.slice().sort((a,b)=>a.t-b.t);
+
+const map=new Map();
+
+sorted.forEach(tk=>{
+
+const key=Math.floor(tk.t/periodSec)*periodSec;
+
+const cur=map.get(key);
+
+if(!cur){
+
+map.set(key,{t:key,o:tk.p,h:tk.p,l:tk.p,c:tk.p,v:1});
+
+}else{
+
+if(tk.p>cur.h)cur.h=tk.p;
+if(tk.p<cur.l)cur.l=tk.p;
+
+cur.c=tk.p;
+cur.v++;
+
+}
+
+});
+
+return Array.from(map.values());
+
+}
+
+
+/* =========================================================
+   КЛИЕНТ
+========================================================= */
+
+function PocketClient(opts){
+
+this.opts=opts||{};
+
+this.WS=this.opts.WebSocket || (typeof WebSocket!=="undefined"?WebSocket:null);
+
+this.state="idle";
+this.detail="";
+
+this.ssid=null;
+this.ssidInfo=null;
+
+this.ws=null;
+this.connId=0;
+
+this.hostIdx=0;
+this.failCount=0;
+this.reconnectK=0;
+
+this.assets=[];
+this.ticks={};
+this.clockSkew=0;
+
+this.pending={};
+this.queue=[];
+this.lastSendAt=0;
+this.indexSeq=0;
+
+this.timers={};
+
+this.snapshotSent=false;
+this.authConfirmed=false;
+
+this.defaultSymbol="EURUSD_otc";
+this.defaultPeriod=60;
+
+this.pendingBin=null;
+
+this.lastRx=0;
+
+this.logBuf=[];
+this.unknownEvents={};
+
+}
+
+
+PocketClient.prototype._log=function(dir,text){
+
+const entry={t:Date.now(),dir,text:String(text)};
+
+this.logBuf.push(entry);
+
+if(this.logBuf.length>80)
+this.logBuf.shift();
+
+if(this.opts.onLog)
+this.opts.onLog(entry);
+
+};
+
+
+PocketClient.prototype._setState=function(state,detail){
+
+this.state=state;
+this.detail=detail||"";
+
+if(this.opts.onStatus)
+this.opts.onStatus(state,this.detail);
+
+};
+
+
+PocketClient.prototype.isReady=function(){
+
+return this.state==="ready";
+
+};
+
+
+PocketClient.prototype._hosts=function(){
+
+if(this.opts.hosts)
+return this.opts.hosts;
+
+return this.ssidInfo && this.ssidInfo.isDemo?PO_HOSTS_DEMO:PO_HOSTS_REAL;
+
+};
+
+
+PocketClient.prototype._url=function(host){
+
+if(this.opts.urlFor)
+return this.opts.urlFor(host);
+
+return "wss://"+host+".po.market/socket.io/?EIO=4&transport=websocket";
+
+};
+
+
+PocketClient.prototype._clearTimers=function(){
+
+Object.keys(this.timers).forEach(k=>{
+
+clearTimeout(this.timers[k]);
+clearInterval(this.timers[k]);
+
+});
+
+this.timers={};
+
+};
+
+
+PocketClient.prototype.connect=function(rawSSID,defaultSymbol){
+
+this.disconnect(true);
+
+const info=poParseSSID(rawSSID);
+
+this.ssidInfo=info;
+
+if(!info.ok){
+
+this._setState("badssid",info.error);
+
+return false;
+
+}
+
+this.ssid=info.frame;
+
+if(defaultSymbol)
+this.defaultSymbol=defaultSymbol;
+
+this.hostIdx=0;
+this.failCount=0;
+this.reconnectK=0;
+
+this._open();
+
+return true;
+
+};
+
+
+PocketClient.prototype.disconnect=function(silent){
+
+this.connId++;
+
+this._clearTimers();
+
+this._rejectAllPending("Отключено");
+
+if(this.ws){
+
+try{
+this.ws.close();
+}catch(e){}
+
+this.ws=null;
+
+}
+
+this.snapshotSent=false;
+this.authConfirmed=false;
+this.pendingBin=null;
+
+if(!silent)
+this._setState("idle","");
+
+};
+
+
+PocketClient.prototype._open=function(){
+
+const hosts=this._hosts();
+
+const host=hosts[this.hostIdx%hosts.length];
+
+const url=this._url(host);
+
+const myId=++this.connId;
+
+this._clearTimers();
+
+this.snapshotSent=false;
+this.authConfirmed=false;
+this.pendingBin=null;
+
+this._setState("connecting","Подключаюсь к "+host+"…");
+
+this._log("sys","connect "+url);
+
+let ws;
+
+try{
+
+ws=new this.WS(url);
+
+}catch(e){
+
+this._log("sys","ошибка создания WebSocket: "+e.message);
+
+this._failHost("Не удалось создать соединение: "+e.message);
+
+return;
+
+}
+
+try{
+ws.binaryType="arraybuffer";
+}catch(e){}
+
+this.ws=ws;
+
+/* рукопожатие должно начаться за 8 секунд */
+
+this.timers.handshake=setTimeout(()=>{
+
+if(myId!==this.connId)
+return;
+
+this._log("sys","нет ответа на рукопожатие за 8 с");
+
+this._failHost("Сервер "+host+" не отвечает");
+
+},8000);
+
+ws.onopen=()=>{
+
+if(myId!==this.connId)
+return;
+
+this._log("sys","websocket open");
+
+};
+
+ws.onmessage=ev=>{
+
+if(myId!==this.connId)
+return;
+
+this.lastRx=Date.now();
+
+this._onMessage(ev.data);
+
+};
+
+ws.onerror=()=>{
+
+if(myId!==this.connId)
+return;
+
+this._log("sys","websocket error");
+
+};
+
+ws.onclose=ev=>{
+
+if(myId!==this.connId)
+return;
+
+this._onClose(ev && ev.code);
+
+};
+
+};
+
+
+PocketClient.prototype._send=function(text,logText){
+
+if(!this.ws || this.ws.readyState!==1)
+return false;
+
+try{
+
+this.ws.send(text);
+
+}catch(e){
+
+this._log("sys","send error: "+e.message);
+
+return false;
+
+}
+
+this._log("out",logText||text);
+
+return true;
+
+};
+
+
+/* ---------- обработка входящих ---------- */
+
+PocketClient.prototype._onMessage=function(data){
+
+if(typeof data==="string"){
+this._onText(data);
+}else{
+this._onBinary(data);
+}
+
+};
+
+
+PocketClient.prototype._onText=function(t){
+
+const c=t[0];
+
+if(t.length<=120){
+this._log("in",t);
+}else{
+this._log("in",t.slice(0,120)+"… ("+t.length+" симв.)");
+}
+
+if(c==="0"){
+
+/* Engine.IO open */
+
+clearTimeout(this.timers.handshake);
+
+const open=poTryJSON(t.slice(1))||{};
+
+this._pingInterval=open.pingInterval||25000;
+this._pingTimeout=open.pingTimeout||20000;
+
+this._setState("handshake","Рукопожатие…");
+
+this._send("40");
+
+return;
+
+}
+
+if(c==="2"){
+
+this._send("3");
+return;
+
+}
+
+if(c==="3")
+return;
+
+if(t==="40" || t.indexOf("40{")===0){
+
+this._onNamespaceConnected();
+return;
+
+}
+
+if(t==="41"){
+
+this._onRejected("41");
+return;
+
+}
+
+if(t.indexOf("44")===0){
+
+this._onRejected("44 "+t.slice(2,100));
+return;
+
+}
+
+if(t.indexOf("42")===0){
+
+const arr=poTryJSON(t.slice(2));
+
+if(Array.isArray(arr) && typeof arr[0]==="string")
+this._dispatch(arr[0],arr.slice(1));
+
+return;
+
+}
+
+const m=/^45(\d+)-([\s\S]*)$/.exec(t);
+
+if(m){
+
+const arr=poTryJSON(m[2]);
+
+if(Array.isArray(arr) && typeof arr[0]==="string"){
+
+this.pendingBin={event:arr[0],args:arr.slice(1),need:parseInt(m[1],10),got:[]};
+
+}
+
+}
+
+};
+
+
+PocketClient.prototype._decodeBinary=function(buf){
+
+try{
+
+const u8=buf instanceof ArrayBuffer?new Uint8Array(buf):new Uint8Array(buf.buffer||buf);
+
+return new TextDecoder("utf-8").decode(u8);
+
+}catch(e){
+
+return "";
+
+}
+
+};
+
+
+PocketClient.prototype._onBinary=function(buf){
+
+const text=this._decodeBinary(buf);
+
+const parsed=poTryJSON(text);
+
+const value=parsed!==undefined?parsed:text;
+
+this._log("in","binary "+text.length+" симв.: "+text.slice(0,100));
+
+const pb=this.pendingBin;
+
+if(pb){
+
+pb.got.push(value);
+
+if(pb.got.length>=pb.need){
+
+this.pendingBin=null;
+
+const fill=v=>{
+
+if(Array.isArray(v))
+return v.map(fill);
+
+if(v && typeof v==="object"){
+
+if(v._placeholder===true && typeof v.num==="number")
+return pb.got[v.num];
+
+const o={};
+
+Object.keys(v).forEach(k=>{
+o[k]=fill(v[k]);
+});
+
+return o;
+
+}
+
+return v;
+
+};
+
+this._dispatch(pb.event,pb.args.map(fill));
+
+}
+
+return;
+
+}
+
+/* бинарный кадр без заголовка */
+
+this._dispatchBare(value);
+
+};
+
+
+PocketClient.prototype._dispatchBare=function(v){
+
+if(v && typeof v==="object" && !Array.isArray(v)){
+
+if(v.index!==undefined && Array.isArray(v.data))
+this._onHistory(v);
+
+return;
+
+}
+
+if(Array.isArray(v) && v.length){
+
+if(Array.isArray(v[0]) && typeof v[0][0]==="string" && v[0].length===3){
+
+this._onStream(v);
+return;
+
+}
+
+if(Array.isArray(v[0]) && v[0].length>=10)
+this._onAssets(v);
+
+}
+
+};
+
+
+PocketClient.prototype._dispatch=function(event,args){
+
+const ev=String(event).toLowerCase();
+
+if(ev==="successauth"){
+
+this._onAuthed(args[0]);
+return;
+
+}
+
+if(ev==="notauthorized" || ev==="not_authorized" || ev==="autherror" || ev==="auth_error" || ev==="unauthorized"){
+
+this._onRejected(event);
+return;
+
+}
+
+if(ev==="updateassets"){
+
+this._onAssets(args[0]);
+return;
+
+}
+
+if(ev==="updatestream"){
+
+this._onStream(args[0]);
+return;
+
+}
+
+if(ev==="loadhistoryperiod" || ev==="loadhistoryperiodfast"){
+
+this._onHistory(args[0]);
+return;
+
+}
+
+if(
+ev==="updatehistorynew" || ev==="updatehistorynewfast" || ev==="successupdatebalance" ||
+ev==="updatebalance" || ev==="successopenorder" || ev==="updateopeneddeals" ||
+ev==="updateclosedeals" || ev==="successupdatepending" || ev==="updatecharts" ||
+ev==="ps" || ev==="pong"
+)
+return;
+
+if(!this.unknownEvents[event]){
+
+this.unknownEvents[event]=1;
+
+this._log("sys","событие без обработчика: "+event);
+
+}
+
+};
+
+
+/* ---------- авторизация ---------- */
+
+PocketClient.prototype._onNamespaceConnected=function(){
+
+if(this.state!=="handshake")
+return;
+
+this._setState("authing","Отправляю SSID…");
+
+this._send(this.ssid,'42["auth",…SSID скрыт…]');
+
+/*
+   Если сервер не прислал ни подтверждения, ни отказа за 1.5 с —
+   это "гостевая" сессия (токен ему незнаком): как и у неофициальных
+   библиотек, всё равно запрашиваем стартовый набор, но честно
+   помечаем, что авторизация не подтверждена.
+*/
+
+this.timers.guest=setTimeout(()=>{
+
+if(this.state!=="authing")
+return;
+
+this._log("sys","нет successauth за 1.5 с — продолжаю как гость");
+
+this._becomeReady(false);
+
+},1500);
+
+this.timers.authHard=setTimeout(()=>{
+
+if(this.state==="authing")
+this._failHost("Нет ответа на авторизацию");
+
+},12000);
+
+};
+
+
+PocketClient.prototype._onAuthed=function(info){
+
+this.authConfirmed=true;
+
+if(this.state==="authing" || this.state==="handshake"){
+
+this._becomeReady(true);
+
+}else if(this.state==="ready"){
+
+/* подтверждение пришло позже "гостевой" паузы */
+
+this._setState("ready","");
+
+}
+
+};
+
+
+PocketClient.prototype._becomeReady=function(confirmed){
+
+clearTimeout(this.timers.guest);
+clearTimeout(this.timers.authHard);
+
+this.failCount=0;
+this.reconnectK=0;
+
+this._sendSnapshot();
+
+this._setState("ready",confirmed?"":"Соединение есть, но сервер не подтвердил авторизацию (гостевая сессия)");
+
+this.timers.keep=setInterval(()=>{
+
+this._send('42["ps"]');
+
+},this.opts.keepAliveMs||20000);
+
+this.timers.watch=setInterval(()=>{
+
+const limit=(this._pingInterval||25000)+(this._pingTimeout||20000)+5000;
+
+if(Date.now()-this.lastRx>limit){
+
+this._log("sys","сервер молчит дольше "+Math.round(limit/1000)+" с — переподключаюсь");
+
+this._scheduleReconnect("Связь потеряна");
+
+}
+
+},10000);
+
+};
+
+
+PocketClient.prototype._sendSnapshot=function(){
+
+if(this.snapshotSent)
+return;
+
+this.snapshotSent=true;
+
+PO_SNAPSHOT_EVENTS.forEach(e=>{
+this._send("42"+JSON.stringify(e));
+});
+
+this.streamSymbol=this.defaultSymbol;
+
+this._send("42"+JSON.stringify(["changeSymbol",{asset:this.defaultSymbol,period:this.defaultPeriod}]));
+
+this._send("42"+JSON.stringify(["subfor",this.defaultSymbol]));
+
+};
+
+
+PocketClient.prototype.setStreamSymbol=function(symbol,period){
+
+if(!symbol)
+return;
+
+this.defaultSymbol=symbol;
+
+if(period)
+this.defaultPeriod=period;
+
+if(!this.isReady() || this.streamSymbol===symbol)
+return;
+
+this.streamSymbol=symbol;
+
+this._send("42"+JSON.stringify(["changeSymbol",{asset:symbol,period:this.defaultPeriod}]));
+
+this._send("42"+JSON.stringify(["subfor",symbol]));
+
+};
+
+
+PocketClient.prototype._onRejected=function(reason){
+
+if(this.state==="rejected")
+return;
+
+this._clearTimers();
+
+const info=this.ssidInfo||{};
+
+this._log("sys","отказ авторизации: "+reason);
+
+this._rejectAllPending("Авторизация отклонена");
+
+this.connId++;
+
+if(this.ws){
+
+try{
+this.ws.close();
+}catch(e){}
+
+this.ws=null;
+
+}
+
+this._setState(
+"rejected",
+"Сервер отклонил SSID ("+reason+"). Возможные причины: сессия истекла/выход из аккаунта, или она привязана к другому IP/браузеру"+
+(info.ip?" (выдана для IP "+info.ip+")":"")+"."
+);
+
+};
+
+
+/* ---------- закрытие и переподключение ---------- */
+
+PocketClient.prototype._failHost=function(msg){
+
+/* один сервер не сработал — пробуем следующий */
+
+this._clearTimers();
+
+this.connId++;
+
+if(this.ws){
+
+try{
+this.ws.close();
+}catch(e){}
+
+this.ws=null;
+
+}
+
+this.failCount++;
+
+const hosts=this._hosts();
+
+if(this.failCount>=hosts.length*2){
+
+this._setState(
+"failed",
+msg+". Все сервера ("+hosts.length+") перебраны дважды — похоже, нет интернета или адреса Pocket Option изменились."
+);
+
+return;
+
+}
+
+this.hostIdx++;
+
+this.timers.retry=setTimeout(()=>this._open(),1200);
+
+};
+
+
+PocketClient.prototype._onClose=function(code){
+
+this._log("sys","websocket close "+code);
+
+if(this.state==="rejected" || this.state==="idle" || this.state==="badssid")
+return;
+
+if(this.state==="authing"){
+
+/* оборвали сразу после SSID, не сказав "отказ" */
+
+this._failHost("Сервер оборвал соединение сразу после отправки SSID (код "+code+")");
+
+return;
+
+}
+
+if(this.state==="ready"){
+
+this._scheduleReconnect("Соединение потеряно");
+
+return;
+
+}
+
+this._failHost("Соединение закрыто (код "+code+")");
+
+};
+
+
+PocketClient.prototype._scheduleReconnect=function(msg){
+
+this._clearTimers();
+
+this.connId++;
+
+if(this.ws){
+
+try{
+this.ws.close();
+}catch(e){}
+
+this.ws=null;
+
+}
+
+this._rejectAllPending("Соединение потеряно");
+
+this.reconnectK++;
+
+const delay=Math.min(30000,2000*Math.pow(2,this.reconnectK-1));
+
+this._setState("connecting",msg+" — переподключение через "+Math.round(delay/1000)+" с");
+
+this.timers.retry=setTimeout(()=>this._open(),delay);
+
+};
+
+
+/* ---------- активы и тики ---------- */
+
+PocketClient.prototype._onAssets=function(arr){
+
+const list=poParseAssets(arr);
+
+if(!list.length)
+return;
+
+this.assets=list;
+
+this._log("sys","получен список активов: "+list.length);
+
+if(this.opts.onAssets)
+this.opts.onAssets(list);
+
+};
+
+
+PocketClient.prototype._onStream=function(payload){
+
+const rows=[];
+
+const walk=v=>{
+
+if(!Array.isArray(v))
+return;
+
+if(typeof v[0]==="string" && v.length>=3){
+
+rows.push(v);
+return;
+
+}
+
+v.forEach(walk);
+
+};
+
+walk(payload);
+
+rows.forEach(r=>{
+
+const symbol=r[0];
+const ts=poNormTs(r[1]);
+const price=Number(r[2]);
+
+if(!isFinite(price))
+return;
+
+/* сдвиг часов брокера относительно UTC — кратен 15 минутам */
+
+if(isFinite(ts)){
+
+const delta=ts-Date.now()/1000;
+
+this.clockSkew=Math.abs(delta)>600?Math.round(delta/900)*900:0;
+
+}
+
+this.ticks[symbol]={price,at:Date.now()};
+
+if(this.opts.onTick)
+this.opts.onTick(symbol,price,ts);
+
+});
+
+};
+
+
+PocketClient.prototype.lastTick=function(symbol,maxAgeMs){
+
+const t=this.ticks[symbol];
+
+if(!t)
+return null;
+
+if(maxAgeMs && Date.now()-t.at>maxAgeMs)
+return null;
+
+return t;
+
+};
+
+
+/* ---------- история свечей ---------- */
+
+PocketClient.prototype._rejectAllPending=function(msg){
+
+Object.keys(this.pending).forEach(k=>{
+
+const p=this.pending[k];
+
+clearTimeout(p.timer);
+
+p.reject(new Error(msg));
+
+});
+
+this.pending={};
+
+this.queue=[];
+
+};
+
+
+PocketClient.prototype._nextIndex=function(){
+
+this.indexSeq=(this.indexSeq+1)%100;
+
+return Math.floor(Date.now()/1000)*100+this.indexSeq;
+
+};
+
+
+PocketClient.prototype._pump=function(){
+
+/*
+   Сервер теряет ответы, если запросы истории идут "пачкой":
+   держим паузу ≥200 мс между отправками и не более 4 запросов
+   в полёте.
+*/
+
+if(this._pumping)
+return;
+
+this._pumping=true;
+
+const step=()=>{
+
+if(!this.queue.length || !this.isReady()){
+
+this._pumping=false;
+return;
+
+}
+
+if(Object.keys(this.pending).length>=4){
+
+setTimeout(step,100);
+return;
+
+}
+
+const wait=Math.max(0,this.lastSendAt+200-Date.now());
+
+setTimeout(()=>{
+
+const job=this.queue.shift();
+
+if(!job){
+
+this._pumping=false;
+return;
+
+}
+
+this.lastSendAt=Date.now();
+
+this._send(job.frame,job.logText);
+
+step();
+
+},wait);
+
+};
+
+step();
+
+};
+
+
+PocketClient.prototype._historyPage=function(asset,period,until,windowSec){
+
+return new Promise((resolve,reject)=>{
+
+if(!this.isReady()){
+
+reject(new Error("Pocket Option не подключён"));
+return;
+
+}
+
+const index=this._nextIndex();
+
+const frame="42"+JSON.stringify([
+"loadHistoryPeriod",
+{asset,period,time:Math.floor(until),index,offset:Math.floor(windowSec)}
+]);
+
+const timer=setTimeout(()=>{
+
+delete this.pending[index];
+
+reject(new Error(
+"Нет ответа на запрос свечей "+asset+
+" (если это повторяется — возможно, не отправился стартовый набор или рынок закрыт)"
+));
+
+},this.opts.historyTimeoutMs||15000);
+
+this.pending[index]={asset,period,resolve,reject,timer};
+
+this.queue.push({
+frame,
+logText:"loadHistoryPeriod "+asset+" period="+period+" until="+Math.floor(until)+" window="+Math.floor(windowSec)
+});
+
+this._pump();
+
+});
+
+};
+
+
+PocketClient.prototype._onHistory=function(obj){
+
+if(!obj || typeof obj!=="object")
+return;
+
+let key=null;
+
+if(obj.index!==undefined && this.pending[obj.index])
+key=obj.index;
+
+if(key===null){
+
+/* index не вернулся — берём самый старый запрос по тому же активу */
+
+const keys=Object.keys(this.pending).filter(k=>this.pending[k].asset===obj.asset).sort();
+
+if(keys.length)
+key=keys[0];
+
+}
+
+if(key===null)
+return;
+
+const p=this.pending[key];
+
+delete this.pending[key];
+
+clearTimeout(p.timer);
+
+let data=obj.data;
+
+if(!Array.isArray(data))
+data=Array.isArray(obj.candles)?obj.candles:obj.history;
+
+p.resolve({
+asset:obj.asset||p.asset,
+period:obj.period||p.period,
+data:Array.isArray(data)?data:[]
+});
+
+};
+
+
+/*
+   Запрашивает count свечей периода periodSec. Идёт страницами
+   назад по времени, пока не наберёт нужное число (или пока сервер
+   не перестанет отдавать новое).
+*/
+
+PocketClient.prototype.requestCandles=async function(asset,periodSec,count){
+
+if(!this.isReady())
+throw new Error("Pocket Option не подключён");
+
+const pageCandles=Math.min(Math.max(count,60),200);
+
+const map=new Map();
+
+let until=Math.floor(Date.now()/1000);
+
+let pages=0;
+let sawTicks=false;
+
+const started=Date.now();
+
+while(map.size<count && pages<12 && Date.now()-started<30000){
+
+const res=await this._historyPage(asset,periodSec,until,pageCandles*periodSec);
+
+pages++;
+
+const parsed=poParseHistoryItems(res.data);
+
+if(parsed.kind==="empty")
+break;
+
+let candles;
+
+if(parsed.kind==="ticks"){
+
+sawTicks=true;
+
+candles=poCompileTicks(parsed.items,periodSec);
+
+}else{
+
+candles=parsed.items.map(x=>({
+t:Math.floor(x.t/periodSec)*periodSec,
+o:x.o,h:x.h,l:x.l,c:x.c,v:x.v
+}));
+
+}
+
+let added=0;
+
+let earliest=Infinity;
+
+candles.forEach(c=>{
+
+if(c.t<earliest)
+earliest=c.t;
+
+const cur=map.get(c.t);
+
+if(!cur){
+
+map.set(c.t,c);
+added++;
+
+}else{
+
+if(c.h>cur.h)cur.h=c.h;
+if(c.l<cur.l)cur.l=c.l;
+
+if(parsed.kind==="ticks")
+cur.o=c.o;
+
+}
+
+});
+
+if(!added || !isFinite(earliest))
+break;
+
+until=earliest;
+
+}
+
+const list=Array.from(map.values())
+.sort((a,b)=>a.t-b.t)
+.slice(-count)
+.map(c=>({time:c.t*1000,open:c.o,high:c.h,low:c.l,close:c.c,volume:c.v||0}));
+
+if(!list.length){
+
+throw new Error("Pocket Option не вернул свечей по "+asset+" — проверь название пары, возможно рынок сейчас закрыт");
+
+}
+
+list.partial=sawTicks && list.length<count;
+
+return list;
+
+};
+
+
+/* =========================================================
+   POCKET OPTION — ОБВЯЗКА ПРИЛОЖЕНИЯ
+========================================================= */
+
+const PO_SSID_KEY="cryptoScreenPocketSSID";
+const PO_ASSETS_KEY="cryptoScreenPoAssets";
+
+let poClient=null;
 let poConnected=false;
-let poPairs=[];
+let poStatusDetail="";
 let poCandleCache={};
-let poPendingRequests={};
+let poInflight={};
+let poMyIp="";
+let poLogVisible=false;
+
+let poPairs=(function(){
+
+try{
+
+const v=JSON.parse(localStorage.getItem(PO_ASSETS_KEY));
+
+return Array.isArray(v)?v:[];
+
+}catch(e){
+
+return[];
+
+}
+
+})();
 
 
 function getPocketSSID(){
 
-return localStorage.getItem(
-"cryptoScreenPocketSSID"
-)||"";
+return localStorage.getItem(PO_SSID_KEY)||"";
 
 }
-
 
 function savePocketSSID(value){
 
-localStorage.setItem(
-"cryptoScreenPocketSSID",
-value
-);
+localStorage.setItem(PO_SSID_KEY,value);
 
 }
 
 
-function parsePocketAuthFrame(raw){
+/*
+   Адрес сервера. Для проверки приложения на локальном сервере-
+   имитации можно положить ws://127.0.0.1:ПОРТ в localStorage под
+   ключом cryptoScreenPoTestUrl — работает ТОЛЬКО для 127.0.0.1 /
+   localhost, на внешние адреса нет.
+*/
 
-const match=
-raw.match(/42\["auth",(.+)\]\s*$/);
+function poUrlFor(host){
 
-if(!match)
-return null;
+let test="";
 
 try{
+test=localStorage.getItem("cryptoScreenPoTestUrl")||"";
+}catch(e){}
 
-return JSON.parse(match[1]);
+if(/^ws:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(test))
+return test;
 
-}catch(e){
-
-return null;
+return "wss://"+host+".po.market/socket.io/?EIO=4&transport=websocket";
 
 }
 
-}
 
+function getPoClient(){
 
-let poStatusDetail="";
-let poConnectAttempts=0;
-let poAuthTimeout=null;
+if(poClient)
+return poClient;
 
+poClient=new PocketClient({
 
-function setPoStatus(text){
+urlFor:poUrlFor,
 
-poStatusDetail=text;
+onStatus:(state,detail)=>{
+
+poStatusDetail=detail||"";
+
+poConnected=(state==="ready");
 
 renderPocketStatus();
+
+updateApiStatusBadge();
+
+if(state==="ready")
+poOnReady();
+
+},
+
+onAssets:list=>{
+
+poPairs=list;
+
+try{
+localStorage.setItem(PO_ASSETS_KEY,JSON.stringify(list));
+}catch(e){}
+
+renderPoSourceList();
+
+renderPocketStatus();
+
+},
+
+onTick:(symbol,price)=>poHandleTick(symbol,price),
+
+onLog:()=>{
+
+if(poLogVisible)
+renderPocketLog();
+
+}
+
+});
+
+return poClient;
+
+}
+
+
+function poDefaultSymbol(){
+
+const k=Object.keys(cards).find(i=>cards[i].source==="pocket");
+
+return k!==undefined?cards[k].symbol:"EURUSD_otc";
 
 }
 
 
 function connectPocketOption(){
 
-const ssid=
-getPocketSSID();
+const ssid=getPocketSSID();
 
-if(!ssid)
-return;
+if(!ssid){
 
-if(typeof io==="undefined"){
+poConnected=false;
+poStatusDetail="";
 
-setPoStatus(
-"Библиотека подключения не загрузилась — проверь интернет у приложения"
-);
+renderPocketStatus();
 
 return;
 
 }
 
-if(poSocket){
-
-try{
-poSocket.disconnect();
-}catch(e){}
-
-poSocket=null;
+getPoClient().connect(ssid,poDefaultSymbol());
 
 }
 
-if(poAuthTimeout){
 
-clearTimeout(poAuthTimeout);
-poAuthTimeout=null;
+function disconnectPocketOption(){
 
-}
+if(poClient)
+poClient.disconnect();
 
 poConnected=false;
 
-const url=
-PO_ENDPOINTS[poEndpointIndex%PO_ENDPOINTS.length];
+}
 
-setPoStatus(
-"Подключаюсь к "+url+"…"
-);
 
-poSocket=
-io(url,{
+function retryPocketOption(){
 
-transports:["websocket"],
-reconnection:false
+poMyIp="";
+
+connectPocketOption();
+
+}
+
+
+/* карточки, у которых ещё нет данных, обновляем сразу после входа */
+
+function poOnReady(){
+
+Object.keys(cards).forEach(i=>{
+
+if(cards[i].source==="pocket" && !cards[i].lastResult){
+
+if(typeof forceCardRefresh==="function")
+forceCardRefresh(i);
+
+}
 
 });
 
+}
 
-poSocket.on("connect",()=>{
 
-poConnectAttempts=0;
+/* ---------- свечи ---------- */
 
-setPoStatus(
-"Соединение есть, отправляю авторизацию…"
-);
+function poPeriodSec(interval){
 
-const payload=
-parsePocketAuthFrame(ssid);
+return interval==="D"?86400:timeframeMinutes(interval)*60;
 
-if(payload){
+}
 
-poSocket.emit("auth",payload);
 
-}else{
+async function poWaitReady(timeoutMs){
 
-/*
-   Если вставили не целиком "42[...]", а что-то
-   другое — пробуем отправить как есть, вдруг это
-   уже готовый объект авторизации.
-*/
+const client=getPoClient();
 
-try{
+const t0=Date.now();
 
-poSocket.emit(
-"auth",
-JSON.parse(ssid)
-);
+while(true){
 
-}catch(e){
+if(client.isReady())
+return;
 
-setPoStatus(
-"Не удалось разобрать SSID — проверь, что скопировал всю строку целиком, от 42[ до ] включительно"
-);
+const st=client.state;
+
+if(st==="idle"){
+
+if(!getPocketSSID())
+throw new Error("Pocket Option: добавь SSID в «Настройки API»");
+
+connectPocketOption();
+
+}else if(st==="badssid" || st==="rejected" || st==="failed"){
+
+throw new Error("Pocket Option: "+(client.detail||st));
+
+}
+
+if(Date.now()-t0>timeoutMs){
+
+throw new Error("Pocket Option ещё не подключился ("+(client.detail||st)+")");
+
+}
+
+await new Promise(r=>setTimeout(r,250));
+
+}
+
+}
+
+
+async function poFetchCandles(symbol,interval,count){
+
+await poWaitReady(15000);
+
+const period=poPeriodSec(interval);
+
+const key=symbol+"_"+period+"_"+count;
+
+const cached=poCandleCache[key];
+
+if(cached && Date.now()-cached.time<8000)
+return cached.candles.map(c=>({...c}));
+
+if(!poInflight[key]){
+
+poInflight[key]=getPoClient()
+.requestCandles(symbol,period,count)
+.then(list=>{
+
+poCandleCache[key]={candles:list,time:Date.now()};
+
+return list;
+
+})
+.finally(()=>{
+
+delete poInflight[key];
+
+});
+
+}
+
+const list=await poInflight[key];
+
+return list.map(c=>({...c}));
+
+}
+
+
+async function getPocketOptionKlines(symbol,interval,limitOverride){
+
+const count=limitOverride||ANALYSIS_CANDLES;
+
+const factor=SYNTHETIC_TF_FACTORS[interval];
+
+if(factor){
+
+const base=await poFetchCandles(symbol,"1",count*factor);
+
+return resampleCandles(base,factor);
+
+}
+
+return poFetchCandles(symbol,interval,count);
+
+}
+
+
+function poLivePrice(symbol){
+
+if(!poClient)
+return null;
+
+const t=poClient.lastTick(symbol,20000);
+
+return t?t.price:null;
+
+}
+
+
+async function getPocketCurrentPrice(symbol){
+
+const live=poLivePrice(symbol);
+
+if(live!==null)
+return live;
+
+const list=await poFetchCandles(symbol,"1",2);
+
+return list[list.length-1].close;
+
+}
+
+
+/* ---------- живые тики ---------- */
+
+function poHandleTick(symbol,price){
+
+Object.keys(cards).forEach(i=>{
+
+const c=cards[i];
+
+if(c.source!=="pocket" || c.symbol!==symbol)
+return;
+
+const el=document.getElementById(`price-${i}`);
+
+if(el)
+el.textContent=formatPrice(price,"forex");
+
+c.lastPrice=price;
+
+updateChartLastPrice(i,price);
+
+});
+
+updateOpenTradePrice(symbol,price);
+
+checkPriceAlert(symbol,price);
+
+}
+
+
+/* ---------- поиск пар ---------- */
+
+function poNormName(s){
+
+return String(s||"").toLowerCase().replace(/[^a-z0-9а-яё]/g,"");
+
+}
+
+
+function poSearchAssets(query,limit){
+
+const q=poNormName(query);
+
+let res=poPairs.slice();
+
+if(q){
+
+res=res
+.map(a=>{
+
+const sym=poNormName(a.symbol);
+const nm=poNormName(a.name);
+
+let rank=0;
+
+if(sym===q || nm===q)rank=100;
+else if(sym.indexOf(q)===0 || nm.indexOf(q)===0)rank=60;
+else if(sym.indexOf(q)>=0 || nm.indexOf(q)>=0)rank=30;
+else return null;
+
+if(a.active)rank+=5;
+
+return{a,rank};
+
+})
+.filter(Boolean)
+.sort((x,y)=>y.rank-x.rank)
+.map(x=>x.a);
+
+}
+
+return res.slice(0,limit||40);
+
+}
+
+
+/* однозначный выбор по тексту (для поля пары на карточке) */
+
+function poResolveSymbol(text){
+
+const q=poNormName(text);
+
+if(!q || !poPairs.length)
+return null;
+
+const exact=poPairs.filter(a=>poNormName(a.symbol)===q || poNormName(a.name)===q);
+
+if(exact.length)
+return exact[0];
+
+const found=poSearchAssets(text,10);
+
+return found.length===1?found[0]:null;
+
+}
+
+
+/* ---------- интерфейс: настройки API ---------- */
+
+function poStateView(){
+
+const client=poClient;
+
+const st=client?client.state:"idle";
+
+if(st==="ready" && client.authConfirmed){
+
+return{icon:"🟢",short:"подключено"+(poPairs.length?" · пар: "+poPairs.length:""),color:"#2BC482"};
+
+}
+
+if(st==="ready")
+return{icon:"🟡",short:"без подтверждения",color:"#E8A33D"};
+
+if(st==="connecting" || st==="handshake" || st==="authing")
+return{icon:"🟠",short:"подключаюсь…",color:"#E8A33D"};
+
+if(st==="rejected")
+return{icon:"🔴",short:"SSID отклонён",color:"#E5484D"};
+
+if(st==="badssid")
+return{icon:"🔴",short:"SSID повреждён",color:"#E5484D"};
+
+if(st==="failed")
+return{icon:"🔴",short:"нет связи",color:"#E5484D"};
+
+return{icon:"⚪",short:"не подключено",color:"#8B9099"};
+
+}
+
+
+function poEsc(s){
+
+return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+}
+
+
+function renderPocketStatus(){
+
+const form=document.getElementById("pocketSsidForm");
+const list=document.getElementById("pocketSsidList");
+const status=document.getElementById("pocketStatus");
+const info=document.getElementById("pocketInfo");
+const actions=document.getElementById("pocketActions");
+const logBox=document.getElementById("pocketLogBox");
+
+if(!list || !form || !status)
+return;
+
+const ssid=getPocketSSID();
+
+if(!ssid){
+
+form.style.display="flex";
+
+list.innerHTML=`<div class="empty">Нет сохранённого SSID</div>`;
+
+status.textContent="";
+
+if(info)info.innerHTML="";
+if(actions)actions.style.display="none";
+if(logBox)logBox.style.display="none";
 
 return;
 
 }
 
+form.style.display="none";
+
+const view=poStateView();
+
+list.innerHTML=`
+<div class="api-key-item">
+<div class="api-key-info">
+<span class="api-key-value">${maskApiKey(ssid)}</span>
+<span class="api-key-status">${view.icon} ${view.short}</span>
+</div>
+<button class="api-key-remove" onclick="removePocketSSID()">✕</button>
+</div>
+`;
+
+status.textContent=poStatusDetail||"";
+status.style.color=view.color;
+
+if(actions)
+actions.style.display="flex";
+
+if(logBox)
+logBox.style.display=poLogVisible?"block":"none";
+
+if(info){
+
+const si=poClient && poClient.ssidInfo;
+
+const lines=[];
+
+if(si && si.ok){
+
+lines.push((si.isDemo?"Демо-счёт":"Реальный счёт")+(si.uid!==null?" · uid "+si.uid:""));
+
+if(si.ip)
+lines.push("SSID выдан для IP "+si.ip);
+
+if(si.ua){
+
+const m=/(Chrome|Firefox|Safari|Edg|OPR|YaBrowser)\/[\d.]+/.exec(si.ua);
+
+const os=/\((.*?)\)/.exec(si.ua);
+
+lines.push("Браузер: "+(m?m[0]:"?")+(os?" · "+os[1].split(";")[0]:""));
+
 }
 
-/*
-   Если соединение есть, но за 10 сек не пришёл ответ
-   "успешная авторизация" — скорее всего SSID протух,
-   нужен новый. Раньше это просто молча висело вечно.
-*/
+if(si.lastActivity){
 
-poAuthTimeout=
-setTimeout(()=>{
+const hrs=Math.max(0,Math.round((Date.now()/1000-si.lastActivity)/3600));
 
-if(!poConnected){
-
-setPoStatus(
-"Подключились, но авторизация не прошла за 10 сек — похоже, SSID устарел, достань новый"
-);
+lines.push("Последняя активность в сессии: "+hrs+" ч назад");
 
 }
 
-},10000);
+}
 
-});
+if(poMyIp){
 
+const same=si && si.ip && si.ip===poMyIp;
 
-poSocket.on("successauth",()=>{
-
-poConnected=true;
-
-if(poAuthTimeout){
-
-clearTimeout(poAuthTimeout);
-poAuthTimeout=null;
+lines.push("Твой IP сейчас: "+poMyIp+(si && si.ip?(same?" — совпадает ✓":" — НЕ совпадает с IP из SSID"):""));
 
 }
+
+info.innerHTML=lines.map(l=>`<div>${poEsc(l)}</div>`).join("");
+
+}
+
+}
+
+
+function savePocketSSIDFromInput(){
+
+const input=document.getElementById("pocketSsidInput");
+
+const status=document.getElementById("pocketStatus");
+
+const value=(input.value||"").trim();
+
+if(!value)
+return;
+
+const parsed=poParseSSID(value);
+
+if(!parsed.ok){
+
+status.textContent="Не сохранено: "+parsed.error;
+status.style.color="#E5484D";
+
+return;
+
+}
+
+savePocketSSID(parsed.frame);
+
+input.value="";
+
+poMyIp="";
+
+connectPocketOption();
+
+renderPocketStatus();
+
+}
+
+
+function removePocketSSID(){
+
+localStorage.removeItem(PO_SSID_KEY);
+
+disconnectPocketOption();
+
+poStatusDetail="";
+poMyIp="";
+
+renderPocketStatus();
 
 updateApiStatusBadge();
 
-setPoStatus("");
-
-requestPocketPairs();
-
-});
+}
 
 
-poSocket.on("disconnect",()=>{
+async function poCheckMyIp(){
 
-poConnected=false;
+const status=document.getElementById("pocketStatus");
 
-poConnectAttempts++;
+try{
 
-if(poConnectAttempts>=PO_ENDPOINTS.length){
+const ctl=new AbortController();
 
-setPoStatus(
-"Все "+PO_ENDPOINTS.length+" сервера Pocket Option недоступны — похоже, адреса поменялись или сервис сейчас не отвечает"
-);
+const timer=setTimeout(()=>ctl.abort(),5000);
 
+const r=await fetch("https://api.ipify.org?format=json",{signal:ctl.signal});
+
+clearTimeout(timer);
+
+const j=await r.json();
+
+poMyIp=j.ip||"";
+
+}catch(e){
+
+poMyIp="";
+
+if(status){
+
+status.textContent="Не удалось определить IP (нет интернета или сервис недоступен)";
+status.style.color="#E8A33D";
+
+}
+
+}
+
+renderPocketStatus();
+
+}
+
+
+function poLogText(){
+
+const buf=poClient?poClient.logBuf:[];
+
+return buf.map(e=>{
+
+const d=new Date(e.t);
+
+const hh=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")+":"+String(d.getSeconds()).padStart(2,"0");
+
+const arrow=e.dir==="in"?"←":(e.dir==="out"?"→":"·");
+
+return hh+" "+arrow+" "+e.text;
+
+}).join("\n");
+
+}
+
+
+function renderPocketLog(){
+
+const pre=document.getElementById("pocketLogPre");
+
+if(!pre)
 return;
 
-}
+pre.textContent=poLogText()||"Журнал пуст";
 
-poEndpointIndex++;
-
-setTimeout(connectPocketOption,2000);
-
-});
-
-
-poSocket.on("connect_error",()=>{
-
-poConnectAttempts++;
-
-if(poConnectAttempts>=PO_ENDPOINTS.length){
-
-setPoStatus(
-"Все "+PO_ENDPOINTS.length+" сервера Pocket Option недоступны — похоже, адреса поменялись или сервис сейчас не отвечает"
-);
-
-return;
-
-}
-
-poEndpointIndex++;
-
-setTimeout(connectPocketOption,2000);
-
-});
-
-
-/*
-   Слушаем всё подряд, пока не знаем точных имён
-   событий со свечами/списком пар — так в Console
-   будет видно, что реально прилетает, и можно будет
-   подставить правильные обработчики.
-*/
-
-poSocket.onAny((eventName,data)=>{
-
-handlePocketOptionEvent(eventName,data);
-
-});
+pre.scrollTop=pre.scrollHeight;
 
 }
 
 
-function requestPocketPairs(){
+function togglePocketLog(){
 
-if(!poSocket || !poConnected)
-return;
+poLogVisible=!poLogVisible;
 
-/* рабочее предположение об имени события */
+renderPocketStatus();
 
-poSocket.emit("getAssets",{});
-
-}
-
-
-function handlePocketOptionEvent(eventName,data){
-
-const name=
-(eventName||"").toLowerCase();
-
-if(
-name.includes("asset") ||
-name.includes("pairs") ||
-name.includes("symbol")
-){
-
-if(Array.isArray(data)){
-
-poPairs=data;
-
-}
-
-}
-
-if(
-name.includes("candle") ||
-name.includes("history") ||
-name.includes("chart")
-){
-
-const req=
-data && data.asset
-?poPendingRequests[data.asset]
-:null;
-
-if(req && data.candles){
-
-req.resolve(
-normalizePocketCandles(data.candles)
-);
-
-delete poPendingRequests[data.asset];
-
-}
-
-}
+if(poLogVisible)
+renderPocketLog();
 
 }
 
 
-function normalizePocketCandles(raw){
+function copyPocketLog(){
 
-return raw.map(c=>({
+const text=poLogText();
 
-time:
-(c.time||c.t)*
-(String(c.time||c.t).length>10?1:1000),
+const done=()=>{
 
-open:c.open!==undefined?c.open:c.o,
-high:c.high!==undefined?c.high:c.h,
-low:c.low!==undefined?c.low:c.l,
-close:c.close!==undefined?c.close:c.c,
+const status=document.getElementById("pocketStatus");
 
-volume:
-c.volume!==undefined
-?c.volume
-:(c.v||0)
+if(status){
 
-}));
+status.textContent="Журнал скопирован (SSID в нём не хранится)";
+status.style.color="#2BC482";
 
 }
 
-
-async function getPocketOptionKlines(symbol,interval){
-
-if(!poSocket || !poConnected){
-
-throw new Error(
-"Pocket Option не подключен — проверь SSID в настройках API"
-);
-
-}
-
-const cacheKey=
-symbol+"_"+interval;
-
-const cached=
-poCandleCache[cacheKey];
-
-if(
-cached &&
-Date.now()-cached.time<15000
-){
-
-return cached.candles;
-
-}
-
-return new Promise((resolve,reject)=>{
-
-poPendingRequests[symbol]={
-resolve:(candles)=>{
-
-poCandleCache[cacheKey]={
-candles,
-time:Date.now()
 };
 
-resolve(candles);
+if(navigator.clipboard && navigator.clipboard.writeText){
 
-},
-reject
-};
+navigator.clipboard.writeText(text).then(done).catch(()=>{});
 
-/* рабочее предположение об имени/формате события */
-
-poSocket.emit("loadHistoryPeriod",{
-
-asset:symbol,
-period:timeframeMinutes(interval)*60,
-count:ANALYSIS_CANDLES
-
-});
-
-setTimeout(()=>{
-
-if(poPendingRequests[symbol]){
-
-delete poPendingRequests[symbol];
-
-reject(
-new Error("Pocket Option не ответил со свечами")
-);
+return;
 
 }
 
-},8000);
+const ta=document.createElement("textarea");
+
+ta.value=text;
+
+document.body.appendChild(ta);
+
+ta.select();
+
+try{
+document.execCommand("copy");
+done();
+}catch(e){}
+
+ta.remove();
+
+}
+
+
+/* ---------- интерфейс: выбор пары и источника ---------- */
+
+let poPickContext=null;
+
+function poRowHTML(a){
+
+const tag=a.otc?"OTC":(a.type||"");
+
+return `
+<div class="strategy-option" data-sym="${poEsc(a.symbol)}" onclick="pickPo(this.dataset.sym)">
+<div class="strategy-option-name">${poEsc(a.name)}${a.active?"":" · закрыто"}</div>
+<div class="strategy-option-desc">${poEsc(a.symbol)} · ${poEsc(tag)}${a.payout!==null?" · выплата "+a.payout+"%":""}</div>
+</div>
+`;
+
+}
+
+
+function renderPoSourceList(){
+
+const box=document.getElementById("poSearchList");
+
+if(!box)
+return;
+
+const input=document.getElementById("poSearchInput");
+
+const q=input?input.value:"";
+
+if(!poPairs.length){
+
+box.innerHTML=`<div class="empty">Список пар пока пуст. Добавь SSID в «Настройки API» и дождись статуса 🟢 — список придёт сам.</div>`;
+
+return;
+
+}
+
+const found=poSearchAssets(q,40);
+
+box.innerHTML=found.length?found.map(poRowHTML).join(""):`<div class="empty">Ничего не найдено</div>`;
+
+}
+
+
+function renderPoSourceStatus(){
+
+const el=document.getElementById("poSrcStatus");
+
+if(!el)
+return;
+
+const v=poStateView();
+
+el.textContent=v.icon+" Pocket Option: "+v.short;
+
+el.style.color=v.color;
+
+}
+
+
+function pickPo(symbol){
+
+const asset=poPairs.find(a=>a.symbol===symbol);
+
+if(!asset || !poPickContext)
+return;
+
+const ctx=poPickContext;
+
+if(ctx.kind==="card"){
+
+applyPocketToCard(ctx.index,asset);
+
+closeSourceModal();
+
+}else if(ctx.kind==="monitor"){
+
+const input=document.getElementById("monitorInput");
+
+if(input)
+input.value=asset.symbol;
+
+const list=document.getElementById("monitorPoList");
+
+if(list)
+list.innerHTML="";
+
+}else if(ctx.kind==="backtest"){
+
+const input=document.getElementById("backtestSymbolInput");
+
+if(input)
+input.value=asset.symbol;
+
+const list=document.getElementById("backtestPoList");
+
+if(list)
+list.innerHTML="";
+
+}
+
+}
+
+
+/* подсказки под полем ввода в окнах «монитор» и «бэктест» */
+
+function poSuggest(kind){
+
+poPickContext={kind};
+
+const inputId=kind==="monitor"?"monitorInput":"backtestSymbolInput";
+const listId=kind==="monitor"?"monitorPoList":"backtestPoList";
+const srcId=kind==="monitor"?"monitorSource":"backtestSource";
+
+const src=document.getElementById(srcId);
+const input=document.getElementById(inputId);
+const list=document.getElementById(listId);
+
+if(!list)
+return;
+
+if(!src || src.value!=="pocket"){
+
+list.innerHTML="";
+
+return;
+
+}
+
+if(!poPairs.length){
+
+list.innerHTML=`<div class="empty">Список пар Pocket Option пуст — сначала подключись в «Настройки API».</div>`;
+
+return;
+
+}
+
+list.innerHTML=poSearchAssets(input.value,8).map(poRowHTML).join("");
+
+}
+
+
+function openSourceModal(index){
+
+poPickContext={kind:"card",index};
+
+const card=cards[index];
+
+const modal=document.getElementById("sourceModal");
+
+if(!modal || !card)
+return;
+
+setSourceTab(card.source==="pocket"?"pocket":"std");
+
+const input=document.getElementById("poSearchInput");
+
+if(input)
+input.value="";
+
+renderPoSourceStatus();
+
+renderPoSourceList();
+
+modal.classList.add("open");
+
+}
+
+
+function closeSourceModal(){
+
+const modal=document.getElementById("sourceModal");
+
+if(modal)
+modal.classList.remove("open");
+
+}
+
+
+function setSourceTab(name){
+
+["std","pocket"].forEach(t=>{
+
+const pane=document.getElementById("srcPane-"+t);
+const btn=document.getElementById("srcTab-"+t);
+
+if(pane)
+pane.style.display=t===name?"block":"none";
+
+if(btn)
+btn.classList.toggle("active",t===name);
 
 });
 
 }
+
+
+function toggleCardSource(index){
+
+openSourceModal(index);
+
+}
+
+
+function setCardSourceView(index){
+
+const card=cards[index];
+
+if(!card)
+return;
+
+const pocket=card.source==="pocket";
+
+const nameEl=document.getElementById(`name-${index}`);
+const symEl=document.getElementById(`symbol-${index}`);
+const badge=document.getElementById(`market-${index}`);
+const input=document.getElementById(`input-${index}`);
+
+if(pocket){
+
+if(nameEl)nameEl.textContent=card.poName||card.symbol;
+if(symEl)symEl.textContent=card.symbol;
+
+if(badge){
+
+badge.textContent=card.poOtc?"OTC":"PO";
+badge.className="market-badge forex";
+
+}
+
+if(input)input.value=card.poName||card.symbol;
+
+}else{
+
+const forex=card.type==="forex";
+
+if(nameEl)nameEl.textContent=forex?card.symbol:card.symbol.replace("USDT","");
+
+if(symEl)symEl.textContent=card.symbol;
+
+if(badge){
+
+badge.textContent=forex?"FOREX":"CRYPTO";
+badge.className="market-badge"+(forex?" forex":"");
+
+}
+
+if(input)input.value=card.symbol;
+
+}
+
+const cardEl=badge?badge.closest(".card"):null;
+
+if(cardEl)
+cardEl.className="card "+(card.type==="forex"?"card-forex":"card-crypto");
+
+const btn=document.getElementById(`sourceBtn-${index}`);
+
+if(btn){
+
+btn.classList.toggle("has-alert",pocket);
+
+btn.title=pocket?"Источник: Pocket Option":"Источник: Binance / Finnhub / Twelve Data";
+
+}
+
+updateSourceLabel(index);
+
+}
+
+
+function applyPocketToCard(index,asset){
+
+const card=cards[index];
+
+if(!card)
+return;
+
+if(card.source!=="pocket")
+card.prevStd={symbol:card.symbol,type:card.type};
+
+card.source="pocket";
+card.symbol=asset.symbol;
+card.type="forex";
+card.poName=asset.name;
+card.poOtc=asset.otc;
+card.lastResult=null;
+card.lastCandles=null;
+
+setCardSourceView(index);
+
+saveCards();
+
+refreshAlertButtonState(index);
+refreshStarButtonState(index);
+
+resetCard(index);
+
+loadTradingView(index);
+
+if(poClient)
+poClient.setStreamSymbol(asset.symbol,poPeriodSec(card.interval));
+
+loadSignal(index);
+
+}
+
+
+function applyStdFromModal(){
+
+const i=poPickContext && poPickContext.index;
+
+if(i===undefined || !cards[i]){
+
+closeSourceModal();
+return;
+
+}
+
+if(cards[i].source==="pocket")
+applyStdToCard(i);
+else
+closeSourceModal();
+
+}
+
+
+function applyStdToCard(index){
+
+const card=cards[index];
+
+if(!card)
+return;
+
+const prev=card.prevStd||{symbol:"BTCUSDT",type:"crypto"};
+
+card.source="std";
+card.symbol=prev.symbol;
+card.type=prev.type;
+
+delete card.poName;
+delete card.poOtc;
+
+card.lastResult=null;
+card.lastCandles=null;
+
+setCardSourceView(index);
+
+saveCards();
+
+refreshAlertButtonState(index);
+refreshStarButtonState(index);
+
+resetCard(index);
+
+loadTradingView(index);
+
+loadSignal(index);
+
+connectBinance();
+
+refreshFinnhubSubscriptions();
+
+closeSourceModal();
+
+}
+
+
+/* -- чтение мета-данных источника карточек -- */
+
+function readCardMeta(){
+
+try{
+
+const v=JSON.parse(localStorage.getItem("cryptoScreenCardMeta"));
+
+return Array.isArray(v)?v:[];
+
+}catch(e){
+
+return[];
+
+}
+
+}
+
 
 
 async function getSmartKlines(type,symbol,interval,source){
@@ -5224,26 +7498,7 @@ return trs
    AVERAGE VOLUME
 ========================================================= */
 
-function averageVolume(
-candles,
-period=20
-){
 
-const values=
-candles
-.slice(-period)
-.map(c=>c.volume||0);
-
-
-if(!values.length)
-return 0;
-
-
-return values.reduce(
-(a,b)=>a+b,0
-)/values.length;
-
-}
 
 
 /* =========================================================
@@ -5441,156 +7696,14 @@ text:"Структура: боковик"
    MOMENTUM
 ========================================================= */
 
-function momentumAnalysis(candles){
 
-if(candles.length<20)
-return{
-score:0,
-text:"Импульс: нет данных"
-};
-
-
-const current=
-candles[candles.length-1].close;
-
-
-const previous=
-candles[candles.length-11].close;
-
-
-const change=
-(current-previous)/
-previous*100;
-
-
-if(change>1){
-
-return{
-score:8,
-text:"Импульс: сильный рост"
-};
-
-}
-
-
-if(change>0.25){
-
-return{
-score:4,
-text:"Импульс: рост"
-};
-
-}
-
-
-if(change<-1){
-
-return{
-score:-8,
-text:"Импульс: сильное падение"
-};
-
-}
-
-
-if(change<-0.25){
-
-return{
-score:-4,
-text:"Импульс: падение"
-};
-
-}
-
-
-return{
-score:0,
-text:"Импульс: слабый"
-};
-
-}
 
 
 /* =========================================================
    CANDLE
 ========================================================= */
 
-function candleAnalysis(candles){
 
-const a=
-candles[candles.length-2];
-
-const b=
-candles[candles.length-1];
-
-
-if(!a || !b){
-
-return{
-score:0,
-text:"Свечи: нет данных"
-};
-
-}
-
-
-const body=
-Math.abs(
-b.close-b.open
-);
-
-const range=
-b.high-b.low;
-
-
-if(range<=0){
-
-return{
-score:0,
-text:"Свечи: нейтрально"
-};
-
-}
-
-
-const bodyRatio=
-body/range;
-
-
-const bullish=
-b.close>b.open;
-
-
-if(bodyRatio>.65){
-
-return{
-
-score:
-bullish?6:-6,
-
-text:
-bullish
-?"Свеча: сильный рост"
-:"Свеча: сильное падение"
-
-};
-
-}
-
-
-return{
-
-score:
-bullish?1:-1,
-
-text:
-bullish
-?"Свеча: бычья"
-:"Свеча: медвежья"
-
-};
-
-}
 
 
 /* =========================================================
@@ -6938,37 +9051,37 @@ const STRATEGIES={
 
 combined:{
 label:"Комбинированная (всё вместе)",
-desc:"Все индикаторы и концепции разом с умеренным весом каждой — универсальный вариант по умолчанию.",
+desc:"Все индикаторы и SMC сразу, у каждого умеренный вес. Универсальный вариант.",
 run:strategyCombined
 },
 
 smart_money:{
 label:"Smart Money (ордер-блоки, имбаланс, sweep)",
-desc:"Ордер-блоки, имбалансы (Fair Value Gap) и liquidity sweep — концепции институциональной торговли, минимум классических осцилляторов.",
+desc:"Ордер-блоки, FVG, снятие ликвидности, CHoCH/BOS. Классических индикаторов минимум.",
 run:strategySmartMoney
 },
 
 classic_ta:{
 label:"Классический тех.анализ",
-desc:"EMA, RSI, MACD, Bollinger, Stochastic — набор индикаторов из учебников технического анализа.",
+desc:"EMA, RSI, MACD, Bollinger, Stochastic — классика технического анализа.",
 run:strategyClassicTA
 },
 
 divergence_focus:{
 label:"Дивергенция + уровни",
-desc:"Упор на RSI-дивергенцию (лучший фактор по твоей же накопленной статистике) и ключевые уровни.",
+desc:"RSI-дивергенция и уровни. Дивергенция — лучший фактор в твоей статистике сделок.",
 run:strategyDivergenceFocus
 },
 
 trend_follow:{
 label:"Следование за трендом",
-desc:"Торгует только по тренду при согласии EMA+MACD+структуры, против тренда не входит вообще.",
+desc:"Только по тренду: EMA, MACD и структура должны совпасть. Против тренда не входит.",
 run:strategyTrendFollow
 },
 
 reversal:{
 label:"Контртренд / разворот от границ",
-desc:"Ловит развороты у границ канала и в зонах перекупленности/перепроданности, тренд игнорирует.",
+desc:"Развороты у границ канала и в перекупленности/перепроданности. Тренд игнорирует.",
 run:strategyReversal
 }
 
@@ -7328,406 +9441,13 @@ closeChartSettingsModal();
 
 
 /* =========================================================
-   МУЛЬТИТАЙМФРЕЙМ-АНАЛИЗ ДЛЯ СДЕЛОК (только вкладка "Сигналы")
-
-   Используется ИСКЛЮЧИТЕЛЬНО в мониторах, которые реально
-   открывают сделки. Карточки на главной ("Графики") по-прежнему
-   считают сигнал через обычный calculateSignal() на одном ТФ —
-   их эта логика не касается.
-
-   При мелком базовом ТФ (M1 или M5) сигнал дополнительно
-   сверяется со старшими ТФ (например M5+M15 для базового M1,
-   M15+M30 для базового M5). Если старшие ТФ согласны с
-   направлением — сделка держится дольше (до 15 минут), если
-   согласен только один из двух — держится ближе к базовому
-   ТФ, если оба против — сделка не открывается вовсе.
-========================================================= */
-
-const mtfCandleCache = {};
-
-const MTF_CANDLE_REFRESH = 60000;
-
-
-const MTF_CONFIRM_MAP={
-"1":{mid:"5",high:"15"},
-"2":{mid:"15",high:"30"},
-"3":{mid:"15",high:"30"},
-"4":{mid:"15",high:"30"},
-"5":{mid:"15",high:"30"}
-};
-
-
-function nextTimeframes(baseInterval){
-
-return MTF_CONFIRM_MAP[baseInterval]||null;
-
-}
-
-
-async function getCachedMtfKlines(monitor,interval){
-
-const key=
-monitor.id+"_"+interval;
-
-const cached=
-mtfCandleCache[key];
-
-if(
-cached &&
-Date.now()-cached.time<MTF_CANDLE_REFRESH
-){
-
-return cached.candles;
-
-}
-
-const candles=
-monitor.type==="forex"
-?await getForexKlines(monitor.symbol,interval)
-:await getCryptoKlines(monitor.symbol,interval);
-
-mtfCandleCache[key]={
-candles,
-time:Date.now()
-};
-
-return candles;
-
-}
-
-
-async function calculateTradeSignalMTF(monitor,baseCandles){
-
-const baseResult=
-calculateSignal(baseCandles);
-
-const baseMinutes=
-timeframeMinutes(monitor.interval);
-
-const fallback={
-...baseResult,
-duration:
-baseMinutes*60*1000
-};
-
-if(baseResult.signal==="WAIT"){
-
-return fallback;
-
-}
-
-
-/*
-   Новые комбо-мониторы: пользователь выбирает
-   один из 6 фиксированных наборов ("5-15-30" и т.д.),
-   и сигнал считается согласованным только если
-   старшие 2 ТФ из этого набора подтверждают
-   направление младшего. Одна пара = один монитор =
-   максимум одна открытая сделка, вместо отдельного
-   монитора на каждый ТФ.
-*/
-
-if(
-monitor.comboTfs &&
-monitor.comboTfs.length===3
-){
-
-const midTf=
-monitor.comboTfs[1];
-
-const highTf=
-monitor.comboTfs[2];
-
-const midMinutes=
-timeframeMinutes(midTf);
-
-const highMinutes=
-timeframeMinutes(highTf);
-
-let midCandles,highCandles;
-
-try{
-
-midCandles=
-await getCachedMtfKlines(
-monitor,midTf
-);
-
-highCandles=
-await getCachedMtfKlines(
-monitor,highTf
-);
-
-}catch(e){
-
-return fallback;
-
-}
-
-const midResult=
-calculateSignal(midCandles);
-
-const highResult=
-calculateSignal(highCandles);
-
-const direction=
-baseResult.signal;
-
-const midAgrees=
-direction==="BUY"
-?midResult.score>50
-:midResult.score<50;
-
-const highAgrees=
-direction==="BUY"
-?highResult.score>50
-:highResult.score<50;
-
-const agreeCount=
-(midAgrees?1:0)+
-(highAgrees?1:0);
-
-
-if(agreeCount===0){
-
-return{
-...baseResult,
-signal:"WAIT",
-duration:0,
-info:
-baseResult.info+
-` • отменено: ${timeframeLabel(midTf)} и ${timeframeLabel(highTf)} против`
-};
-
-}
-
-
-let durationMinutes;
-
-if(agreeCount===1){
-
-durationMinutes=
-baseMinutes;
-
-}else{
-
-const avgStrength=
-(
-Math.abs(midResult.score-50)+
-Math.abs(highResult.score-50)
-)/2;
-
-const range=
-Math.max(0,highMinutes-midMinutes);
-
-const extra=
-Math.min(
-range,
-Math.max(0,(avgStrength-25)/25*range)
-);
-
-durationMinutes=
-midMinutes+extra;
-
-}
-
-durationMinutes=
-Math.min(
-highMinutes,
-Math.max(baseMinutes,durationMinutes)
-);
-
-
-return{
-
-...baseResult,
-
-duration:
-Math.round(durationMinutes)*60*1000,
-
-info:
-baseResult.info+
-` • ${monitor.comboLabel||""}: ${agreeCount}/2 согласны (${Math.round(durationMinutes)} мин)`
-
-};
-
-}
-
-
-/*
-   Легаси-путь: старые мониторы, созданные до
-   появления комбо-пресетов (один ТФ на монитор).
-   Оставлено для обратной совместимости с уже
-   сохранёнными мониторами.
-*/
-
-const isSmallTF=
-monitor.interval==="1" ||
-monitor.interval==="2" ||
-monitor.interval==="3" ||
-monitor.interval==="4" ||
-monitor.interval==="5";
-
-if(!isSmallTF){
-
-return fallback;
-
-}
-
-const tfs=
-nextTimeframes(monitor.interval);
-
-if(!tfs)
-return fallback;
-
-let midCandles,highCandles;
-
-try{
-
-midCandles=
-await getCachedMtfKlines(
-monitor,tfs.mid
-);
-
-highCandles=
-await getCachedMtfKlines(
-monitor,tfs.high
-);
-
-}catch(e){
-
-/*
-   Не удалось получить старшие ТФ —
-   работаем по базовому сигналу
-   с минимальной длительностью,
-   а не блокируем сделку целиком.
-*/
-
-return fallback;
-
-}
-
-const midResult=
-calculateSignal(midCandles);
-
-const highResult=
-calculateSignal(highCandles);
-
-const direction=
-baseResult.signal;
-
-const midAgrees=
-direction==="BUY"
-?midResult.score>50
-:midResult.score<50;
-
-const highAgrees=
-direction==="BUY"
-?highResult.score>50
-:highResult.score<50;
-
-const agreeCount=
-(midAgrees?1:0)+
-(highAgrees?1:0);
-
-
-if(agreeCount===0){
-
-return{
-...baseResult,
-signal:"WAIT",
-duration:0,
-info:
-baseResult.info+
-` • отменено: ${tfs.mid}м и ${tfs.high}м против`
-};
-
-}
-
-
-let legacyDurationMinutes;
-
-if(agreeCount===1){
-
-legacyDurationMinutes=
-Math.max(baseMinutes,5);
-
-}else{
-
-const avgStrength=
-(
-Math.abs(midResult.score-50)+
-Math.abs(highResult.score-50)
-)/2;
-
-const extra=
-Math.min(
-5,
-Math.max(0,(avgStrength-25)/25*5)
-);
-
-legacyDurationMinutes=
-10+extra;
-
-}
-
-legacyDurationMinutes=
-Math.min(
-15,
-Math.max(baseMinutes,legacyDurationMinutes)
-);
-
-
-return{
-
-...baseResult,
-
-duration:
-Math.round(legacyDurationMinutes)*60*1000,
-
-info:
-baseResult.info+
-` • MTF ${tfs.mid}м/${tfs.high}м: ${agreeCount}/2 согласны (${Math.round(legacyDurationMinutes)} мин)`
-
-};
-
-}
-
-
-/* =========================================================
    ДОПОЛНИТЕЛЬНЫЕ ФАКТОРЫ ДЛЯ СДЕЛОК (ТЗ п.2-3-5-7-8)
 
    Тоже только для мониторов из "Сигналы" — calculateSignal()
    на главной странице этот блок не вызывает и не использует.
 ========================================================= */
 
-function volumeFactorScore(data){
 
-const avgVol=
-averageVolume(data,20);
-
-const currentVol=
-data[data.length-1].volume||0;
-
-if(
-avgVol>0 &&
-currentVol>avgVol*1.25
-){
-
-const lastCandle=
-data[data.length-1];
-
-return(
-lastCandle.close>lastCandle.open
-?6
-:-6
-);
-
-}
-
-return 0;
-
-}
 
 
 function calculateADX(data,period=14){
@@ -8011,100 +9731,10 @@ return null;
 }
 
 
-function isAtrSpike(data){
-
-if(
-!data ||
-data.length<40
-)
-return false;
-
-const currentAtr=
-atr(data,14);
-
-const priorData=
-data.slice(0,-14);
-
-if(priorData.length<20)
-return false;
-
-const priorAtr=
-atr(priorData,14);
-
-if(!priorAtr || priorAtr<=0)
-return false;
-
-return currentAtr>priorAtr*2.2;
-
-}
 
 
-/*
-   Проверка отката: не входим строго
-   на пике импульса. Требуем, чтобы
-   среди последних свечей (не считая
-   текущую) хотя бы одна была против
-   направления сигнала — то есть цена
-   уже успела чуть отступить, прежде
-   чем мы заходим следом за трендом.
 
-   Откат должен быть заметным
-   относительно текущей волатильности
-   (ATR), а не любой микроскопической
-   свечой-доджи против движения —
-   иначе фильтр слишком легко
-   "проходится" шумом и не даёт
-   реальной защиты от входа на пике.
-*/
 
-function hasPullback(data,direction){
-
-if(!data || data.length<4)
-return true;
-
-const recent=
-data.slice(-4,-1);
-
-if(!recent.length)
-return true;
-
-const atrVal=
-data.length>=20
-?atr(data,14)
-:null;
-
-if(!atrVal || atrVal<=0){
-
-if(direction==="BUY"){
-
-return recent.some(
-c=>c.close<c.open
-);
-
-}
-
-return recent.some(
-c=>c.close>c.open
-);
-
-}
-
-const minMove=
-atrVal*0.15;
-
-if(direction==="BUY"){
-
-return recent.some(
-c=>(c.open-c.close)>=minMove
-);
-
-}
-
-return recent.some(
-c=>(c.close-c.open)>=minMove
-);
-
-}
 
 
 /*
@@ -8257,283 +9887,7 @@ plannedMinutes
 }
 
 
-function applyAdvancedFactors(
-monitor,
-baseCandles,
-result
-){
 
-if(
-result.signal!=="BUY" &&
-result.signal!=="SELL"
-){
-
-return{
-...result,
-confidence:"нет сигнала"
-};
-
-}
-
-const data=
-baseCandles.slice(-ANALYSIS_CANDLES);
-
-let score=
-result.score;
-
-let signal=
-result.signal;
-
-let info=
-result.info;
-
-
-/* Нейтрализация тикового объёма форекс (ТЗ п.4) */
-
-if(monitor.type==="forex"){
-
-const volContribution=
-volumeFactorScore(data);
-
-if(volContribution!==0){
-
-score-=volContribution;
-
-info+=
-" • объём форекс не учитывался";
-
-}
-
-}
-
-
-/*
-   Нейтрализация фактора "Импульс" — по накопленной
-   статистике (вкладка "По факторам") он показывает
-   винрейт ниже 50% в обе стороны (рост ~42%, падение
-   ~38%), то есть на деле скорее мешает, чем помогает.
-   Вычитаем его вклад обратно, как уже делали с объёмом.
-*/
-
-const momentumContribution=
-momentumAnalysis(data).score;
-
-if(momentumContribution!==0){
-
-score-=momentumContribution;
-
-info+=
-" • импульс не учитывался (слабый фактор по статистике)";
-
-}
-
-
-/*
-   Режим рынка через ADX (ТЗ п.2) — по накопленной
-   статистике усиление/приглушение score регулярно
-   показывало винрейт ХУЖЕ, чем когда score вообще не
-   трогали ("нейтрально" 65% против "тренд" 52% и
-   "флэт" 46%). Оставляем ADX как информационную метку,
-   но больше не двигаем из-за него score.
-*/
-
-const adxValue=
-calculateADX(data,14);
-
-
-/* Дивергенция RSI (ТЗ п.3) */
-
-const divergence=
-detectRsiDivergence(data);
-
-if(
-divergence==="bullish"
-){
-
-if(signal==="SELL"){
-
-signal="WAIT";
-
-info+=
-" • отменено: бычья дивергенция против SELL";
-
-}else if(signal==="BUY"){
-
-score=
-Math.min(100,score+12);
-
-info+=
-" • подтверждено бычьей дивергенцией";
-
-}
-
-}else if(
-divergence==="bearish"
-){
-
-if(signal==="BUY"){
-
-signal="WAIT";
-
-info+=
-" • отменено: медвежья дивергенция против BUY";
-
-}else if(signal==="SELL"){
-
-score=
-Math.max(0,score-12);
-
-info+=
-" • подтверждено медвежьей дивергенцией";
-
-}
-
-}
-
-
-/* Всплеск волатильности — не входим (ТЗ п.7) */
-
-if(
-(signal==="BUY" || signal==="SELL") &&
-isAtrSpike(data)
-){
-
-signal="WAIT";
-
-info+=
-" • отменено: аномальный всплеск волатильности";
-
-}
-
-
-/* Ждём откат — не входим на самом пике импульса */
-
-if(
-(signal==="BUY" || signal==="SELL") &&
-!hasPullback(data,signal)
-){
-
-signal="WAIT";
-
-info+=
-" • ждём откат перед входом";
-
-}
-
-
-/*
-   Строгий порог для реальных сделок (не для главной!).
-   calculateSignal() пускает BUY/SELL уже от 75/25, но
-   после всех поправок выше (объём/импульс/ADX-метка/
-   дивергенция) для РЕАЛЬНОГО открытия сделки требуем
-   более явный перевес — меньше сделок, но только
-   действительно убедительные сетапы, а не пограничные.
-*/
-
-if(
-(signal==="BUY" || signal==="SELL") &&
-Math.abs(score-50)<32
-){
-
-info+=
-" • сигнал есть, но недостаточно убедительный для входа (после пересчёта)";
-
-signal="WAIT";
-
-}
-
-
-/* Подтверждение сигнала 2 проверки подряд (ТЗ п.5) */
-
-if(signal==="BUY" || signal==="SELL"){
-
-if(monitor.pendingSignal===signal){
-
-monitor.pendingConfirmed=true;
-
-}else{
-
-monitor.pendingSignal=signal;
-monitor.pendingConfirmed=false;
-
-}
-
-if(!monitor.pendingConfirmed){
-
-const pending=signal;
-
-signal="WAIT";
-
-info+=
-` • ${pending} ждёт подтверждения на след. проверке`;
-
-}
-
-}else{
-
-monitor.pendingSignal=null;
-monitor.pendingConfirmed=false;
-
-}
-
-
-/* Колдаун после серии убытков — отражаем в инфо (ТЗ п.6) */
-
-if(
-(signal==="BUY" || signal==="SELL") &&
-isInLossStreakCooldown(monitor.id)
-){
-
-signal="WAIT";
-
-info+=
-" • пауза после серии убытков (3 мин)";
-
-}
-
-
-/* Уверенность сигнала (ТЗ п.8) */
-
-const confidence=
-Math.abs(score-50)>=35
-?"сильный"
-:Math.abs(score-50)>=20
-?"средний"
-:"слабый";
-
-
-return{
-
-...result,
-
-score:Math.round(score),
-
-signal,
-
-info,
-
-confidence,
-
-adx:
-adxValue!==null
-?Math.round(adxValue)
-:null,
-
-adxRegime:
-adxValue===null
-?null
-:adxValue>=25
-?"тренд"
-:adxValue<20
-?"флэт"
-:"нейтрально",
-
-divergence:
-divergence||"нет"
-
-};
-
-}
 
 
 /*
@@ -8612,16 +9966,23 @@ ${f.text}
    LOAD SIGNAL
 ========================================================= */
 
-async function loadSignal(index){
+/*
+   silent=true — вызов из автообновления: если уже есть показанный
+   сигнал, при временной ошибке сети его не затираем надписью
+   "НЕТ ДАННЫХ", только пишем ошибку мелким текстом.
+*/
+
+async function loadSignal(index,silent){
 
 const card=
 cards[index];
 
+if(!card)
+return;
 
 try{
 
 let candles;
-
 
 candles=
 await getSmartKlines(
@@ -8631,16 +9992,13 @@ card.interval,
 card.source
 );
 
-
 if(!candles.length)
 throw new Error(
 "Нет свечей"
 );
 
-
 const last=
 candles[candles.length-1];
-
 
 document.getElementById(
 `price-${index}`
@@ -8650,7 +10008,6 @@ last.close,
 card.type
 );
 
-
 document.getElementById(
 `high-${index}`
 ).textContent=
@@ -8658,7 +10015,6 @@ formatPrice(
 last.high,
 card.type
 );
-
 
 document.getElementById(
 `low-${index}`
@@ -8668,7 +10024,6 @@ last.low,
 card.type
 );
 
-
 document.getElementById(
 `volume-${index}`
 ).textContent=
@@ -8677,16 +10032,39 @@ last.volume,
 card.type
 );
 
+if(card.source==="pocket"){
+
+/* у Pocket Option нет суточной статистики — считаем по загруженным свечам */
+
+const first=candles[0];
+
+const ch=
+first.open
+?(last.close-first.open)/first.open*100
+:0;
+
+const chEl=
+document.getElementById(`change-${index}`);
+
+if(chEl){
+
+chEl.textContent=
+(ch>=0?"+":"")+ch.toFixed(2)+"%";
+
+chEl.className=
+"change "+(ch>=0?"positive":"negative");
+
+}
+
+}
 
 const result=
 calculateSignal(candles);
-
 
 showSignal(
 index,
 result
 );
-
 
 card.lastCandles=
 candles;
@@ -8697,37 +10075,42 @@ result;
 card.lastPrice=
 last.close;
 
-
 updateChartCandles(index,candles);
 
 updateChartMarkers(index,result);
-
 
 document.getElementById(
 `error-${index}`
 ).textContent="";
 
-
 }
 catch(e){
+
+if(silent && card.lastResult){
+
+document.getElementById(
+`error-${index}`
+).textContent=
+e.message;
+
+return;
+
+}
 
 document.getElementById(
 `signal-${index}`
 ).textContent=
 "НЕТ ДАННЫХ";
 
-
 document.getElementById(
 `signal-${index}`
 ).className=
 "signal-main signal-wait";
 
-
 document.getElementById(
 `signal-info-${index}`
 ).textContent=
 e.message;
-
 
 document.getElementById(
 `error-${index}`
@@ -8737,6 +10120,73 @@ e.message;
 }
 
 }
+
+
+/*
+   Автообновление карточек. Раньше loadSignal вызывался только при
+   запуске, смене пары/таймфрейма и по кнопке — новые свечи на
+   графике сами не появлялись, а сигнал устаревал. Теперь: крипта —
+   раз в 20 с, Pocket Option — раз в 15 с, форекс на Twelve Data —
+   раз в 90 с (у него жёсткий лимит запросов).
+*/
+
+const CARD_REFRESH_MS={
+
+crypto:20000,
+pocket:15000,
+forex:90000
+
+};
+
+const cardRefreshState={};
+
+function forceCardRefresh(index){
+
+const st=
+cardRefreshState[index]||(cardRefreshState[index]={busy:false,last:0});
+
+st.last=0;
+
+}
+
+function cardAutoRefreshTick(){
+
+if(document.hidden)
+return;
+
+Object.keys(cards).forEach(i=>{
+
+const c=cards[i];
+
+const st=
+cardRefreshState[i]||(cardRefreshState[i]={busy:false,last:Date.now()});
+
+const every=
+c.source==="pocket"
+?CARD_REFRESH_MS.pocket
+:(c.type==="forex"
+?CARD_REFRESH_MS.forex
+:CARD_REFRESH_MS.crypto);
+
+if(st.busy || Date.now()-st.last<every)
+return;
+
+st.busy=true;
+
+loadSignal(i,true)
+.catch(()=>{})
+.finally(()=>{
+
+st.busy=false;
+st.last=Date.now();
+
+});
+
+});
+
+}
+
+setInterval(cardAutoRefreshTick,3000);
 
 
 /* =========================================================
@@ -8978,35 +10428,20 @@ delete chartInstances[index];
 
 function updateChartCandles(index,candles){
 
-const container=
-document.getElementById(
-`chart-widget-${index}`
-);
+const container=document.getElementById(`chart-widget-${index}`);
 
 if(!container || !candles || !candles.length)
 return;
 
-const instance=
-ensureChartInstance(index,container);
+const instance=ensureChartInstance(index,container);
 
 if(!instance)
 return;
 
-const seen=
-new Set();
+const seen=new Set();
 
-const chartData=
-candles
-.map(c=>({
-
-time:Math.floor(c.time/1000),
-
-open:c.open,
-high:c.high,
-low:c.low,
-close:c.close
-
-}))
+const chartData=candles
+.map(c=>({time:Math.floor(c.time/1000),open:c.open,high:c.high,low:c.low,close:c.close}))
 .filter(c=>{
 
 if(seen.has(c.time))
@@ -9018,33 +10453,66 @@ return true;
 
 });
 
-instance.series.setData(chartData);
+if(!chartData.length)
+return;
 
 /*
-   Подгоняем диапазон только ОДИН раз — при первом заполнении
-   графика данными, дальше руки пользователя не трогаем (иначе
-   автообновление каждые 15-20 сек сбрасывает скролл). Но
-   делаем это с небольшой задержкой: на всех парах/таймфреймах
-   сразу — значит дело не в данных, а в том, что сама карточка
-   (её реальная ширина) может быть ещё не до конца "улеглась"
-   в вёрстке в момент самого первого вызова.
+   Если график уже заполнен и его последняя свеча есть в новых
+   данных — обновляем только хвост. Так автообновление не сбрасывает
+   место, куда пользователь прокрутил график, и не перерисовывает
+   всё каждые 15–20 секунд.
 */
 
-if(!instance.hasFitRange && chartData.length){
+let incremental=false;
+
+if(instance.hasData && instance.lastChartTime!==undefined){
+
+const idx=chartData.findIndex(c=>c.time===instance.lastChartTime);
+
+if(idx>=0){
+
+try{
+
+for(let k=idx;k<chartData.length;k++)
+instance.series.update(chartData[k]);
+
+incremental=true;
+
+}catch(e){
+
+incremental=false;
+
+}
+
+}
+
+}
+
+if(!incremental){
+
+instance.series.setData(chartData);
+
+instance.hasData=true;
+
+/* масштаб подгоняем один раз, с небольшой задержкой, пока карточка не "уляжется" в вёрстке */
+
+if(!instance.hasFitRange){
 
 instance.hasFitRange=true;
 
 setTimeout(()=>{
 
 try{
-
 instance.chart.timeScale().fitContent();
-
 }catch(e){}
 
 },350);
 
 }
+
+}
+
+instance.lastChartTime=chartData[chartData.length-1].time;
 
 instance.lastCandles=candles;
 
@@ -9071,41 +10539,62 @@ instance.lastCandles=candles;
 
 function updateChartLastPrice(index,price){
 
-const instance=
-chartInstances[index];
+const instance=chartInstances[index];
 
-if(
-!instance ||
-!instance.lastCandles ||
-!instance.lastCandles.length ||
-!isFinite(price)
-)
+if(!instance || !instance.lastCandles || !instance.lastCandles.length || !isFinite(price))
 return;
 
-const candles=
-instance.lastCandles;
+const candles=instance.lastCandles;
 
-const last=
-candles[candles.length-1];
+let last=candles[candles.length-1];
+
+const card=cards[index];
+
+const periodMs=card?timeframeMinutes(card.interval)*60000:0;
+
+/*
+   Если период последней свечи уже закончился — тик относится к
+   НОВОЙ свече. Раньше он дописывался в старую и растягивал её, пока
+   вручную не обновишь график.
+*/
+
+if(periodMs && Date.now()>=last.time+periodMs){
+
+const start=Math.floor(Date.now()/periodMs)*periodMs;
+
+if(start>last.time){
+
+last={time:start,open:price,high:price,low:price,close:price,volume:0};
+
+candles.push(last);
+
+try{
+
+instance.series.update({time:Math.floor(start/1000),open:price,high:price,low:price,close:price});
+
+}catch(e){}
+
+instance.lastChartTime=Math.floor(start/1000);
+
+return;
+
+}
+
+}
 
 last.close=price;
 
-if(price>last.high)
-last.high=price;
-
-if(price<last.low)
-last.low=price;
+if(price>last.high)last.high=price;
+if(price<last.low)last.low=price;
 
 try{
 
 instance.series.update({
-
 time:Math.floor(last.time/1000),
 open:last.open,
 high:last.high,
 low:last.low,
 close:last.close
-
 });
 
 }catch(e){}
@@ -9290,16 +10779,16 @@ drawLiquiditySegment(instance,fromTimeMs,endTime,bottom,color,0);
 ========================================================= */
 
 const SMC_MARKER_DEFS=[
-{id:"orderBlocks",label:"Order Block",desc:"Зоны крупных ордер-блоков (уже есть в движке)."},
-{id:"mitigationBlocks",label:"Mitigation Block",desc:"Ордер-блок, в который цена уже вернулась и протестировала."},
-{id:"imbalance",label:"Imbalance / FVG",desc:"Fair Value Gap — зоны резкого движения без торговли."},
-{id:"liquidity",label:"Ликвидность (equal highs/lows)",desc:"Близкие по цене максимумы/минимумы — зоны скопления стопов."},
-{id:"choch",label:"CHoCH",desc:"Change of Character — смена характера движения (ранний признак разворота)."},
-{id:"bos",label:"BOS",desc:"Break of Structure — пробой структуры по тренду."},
-{id:"structure",label:"Структура HH/HL/LH/LL",desc:"Подписи на каждом свинге: выше/ниже предыдущего такого же типа."},
-{id:"sessions",label:"Торговые сессии",desc:"Метки начала Сиднея/Азии/Лондона/Нью-Йорка, у каждой свой цвет."},
-{id:"macros",label:"Macro-окна (ICT)",desc:"Подсветка стандартных временных окон ICT, пока они идут."},
-{id:"orderFlow",label:"Order Flow (прокси)",desc:"Упрощённая оценка давления покупателей/продавцов по телам свечей."}
+{id:"orderBlocks",label:"Order Block",desc:"Свежий ордер-блок: последняя встречная свеча перед импульсом, пробившим структуру. Зелёный/красный."},
+{id:"mitigationBlocks",label:"Mitigation Block",desc:"Ордер-блок, который цена уже протестировала. Янтарный."},
+{id:"imbalance",label:"Imbalance / FVG",desc:"FVG — разрыв между свечами, который цена ещё не закрыла. Синий."},
+{id:"liquidity",label:"Ликвидность (equal highs/lows)",desc:"EQH/EQL — равные максимумы/минимумы, где копятся стопы. Жёлтый отрезок между точками."},
+{id:"choch",label:"CHoCH",desc:"CHoCH — первая смена характера движения, ранний признак разворота."},
+{id:"bos",label:"BOS",desc:"BOS — пробой структуры по тренду, подтверждение продолжения."},
+{id:"structure",label:"Структура HH/HL/LH/LL",desc:"HH/HL/LH/LL — значимые свинги (зигзаг): выше или ниже предыдущего такого же."},
+{id:"sessions",label:"Торговые сессии",desc:"Начало сессий Сидней/Азия/Лондон/Нью-Йорк, у каждой свой цвет."},
+{id:"macros",label:"Macro-окна (ICT)",desc:"Временные окна Macro по ICT, время — в выбранном часовом поясе."},
+{id:"orderFlow",label:"Order Flow (прокси)",desc:"Грубая оценка давления покупателей и продавцов по телам свечей (не реальный объём)."}
 ];
 
 const DEFAULT_SMC_SETTINGS={
@@ -10882,12 +12371,59 @@ updateChartSymbolLabel(index);
    CHANGE PAIR
 ========================================================= */
 
+/*
+   Для карточки на Pocket Option пару ищем среди его активов (по
+   символу или названию). Если однозначно не нашлось — открываем окно
+   выбора с введённым текстом в поиске.
+*/
+
+async function changePairPocket(index,text){
+
+const q=String(text||"").trim();
+
+if(!q)
+return;
+
+const asset=poResolveSymbol(q);
+
+if(!asset){
+
+openSourceModal(index);
+
+const inp=
+document.getElementById("poSearchInput");
+
+if(inp){
+
+inp.value=q;
+
+renderPoSourceList();
+
+}
+
+return;
+
+}
+
+applyPocketToCard(index,asset);
+
+}
+
+
 async function changePair(index){
 
 const input=
 document.getElementById(
 `input-${index}`
 );
+
+if(cards[index].source==="pocket"){
+
+await changePairPocket(index,input.value);
+
+return;
+
+}
 
 
 const value=
@@ -11436,46 +12972,73 @@ document
 
 function addMonitor(){
 
-const input=
-document.getElementById(
-"monitorInput"
-);
+const input=document.getElementById("monitorInput");
 
+const srcSel=document.getElementById("monitorSource");
 
-const value=
-normalizeInput(
-input.value
-);
+const pocket=!!(srcSel && srcSel.value==="pocket");
 
+const combo=TF_COMBO_PRESETS[selectedCombo];
+
+let symbol;
+let type;
+let name="";
+
+if(pocket){
+
+/* Pocket Option: пару ищем среди его активов */
+
+const asset=poResolveSymbol(input.value);
+
+if(!asset){
+
+const list=document.getElementById("monitorPoList");
+
+if(list){
+
+poSuggest("monitor");
+
+if(!list.innerHTML){
+
+list.innerHTML=`<div class="empty">Не нашёл такую пару на Pocket Option. Выбери из списка или подключись в «Настройки API».</div>`;
+
+}
+
+}
+
+return;
+
+}
+
+symbol=asset.symbol;
+type="forex";
+name=asset.name;
+
+}else{
+
+const value=normalizeInput(input.value);
 
 if(!value)
 return;
 
+const forex=isForexSymbol(value);
 
-const forex=
-isForexSymbol(value);
+symbol=forex?normalizeForex(value):normalizeCrypto(value);
 
+type=forex?"forex":"crypto";
 
-const symbol=
-forex
-?normalizeForex(value)
-:normalizeCrypto(value);
+}
 
+const source=pocket?"pocket":"std";
 
-const combo=
-TF_COMBO_PRESETS[selectedCombo];
-
-
-const exists=
-monitors.some(
-m=>
+const exists=monitors.some(m=>
 m.symbol===symbol &&
+(m.source||"std")===source &&
 (
 (m.comboLabel && m.comboLabel===combo.label) ||
 (!m.comboLabel && m.interval===combo.tfs[0])
 )
 );
-
 
 if(exists){
 
@@ -11485,18 +13048,17 @@ return;
 
 }
 
-
 monitors.push({
 
-id:
-Date.now()+"_"+Math.random(),
+id:Date.now()+"_"+Math.random(),
 
 symbol,
 
-type:
-forex
-?"forex"
-:"crypto",
+type,
+
+source,
+
+name,
 
 interval:combo.tfs[0],
 
@@ -11514,19 +13076,23 @@ lastSignalDetected:null
 
 });
 
-
 saveMonitors();
-
 
 input.value="";
 
+const list=document.getElementById("monitorPoList");
+
+if(list)
+list.innerHTML="";
 
 closeMonitorModal();
-
 
 renderMonitorBar();
 
 refreshFinnhubSubscriptions();
+
+if(pocket)
+connectPocketOption();
 
 }
 
@@ -11586,7 +13152,7 @@ monitors
 
 <div class="monitor-chip">
 
-${m.symbol}
+${m.name||m.symbol}${m.source==="pocket"?" · PO":""}
 •
 ${m.comboLabel||timeframeLabel(m.interval)}
 
@@ -11736,6 +13302,12 @@ monitor.symbol,
 type:
 monitor.type,
 
+source:
+monitor.source||"std",
+
+name:
+monitor.name||"",
+
 interval:
 monitor.interval,
 
@@ -11863,7 +13435,11 @@ forexCandleCache[monitor.id];
 
 if(
 cached &&
-Date.now()-cached.time<FOREX_CANDLE_REFRESH
+Date.now()-cached.time<(
+monitor.source==="pocket"
+?15000
+:FOREX_CANDLE_REFRESH
+)
 ){
 
 candles=
@@ -11875,7 +13451,8 @@ candles=
 await getSmartKlines(
 "forex",
 monitor.symbol,
-monitor.interval
+monitor.interval,
+monitor.source
 );
 
 forexCandleCache[monitor.id]={
@@ -11937,7 +13514,18 @@ candles[candles.length-1];
 let livePrice=
 last.close;
 
-if(monitor.type==="forex"){
+if(monitor.source==="pocket"){
+
+const live=
+poLivePrice(monitor.symbol);
+
+if(live!==null){
+
+livePrice=live;
+
+}
+
+}else if(monitor.type==="forex"){
 
 const live=
 getLiveForexPrice(monitor.symbol);
@@ -12047,7 +13635,14 @@ trade.current;
 
 try{
 
-if(trade.type==="crypto"){
+if(trade.source==="pocket"){
+
+exit=
+await getPocketCurrentPrice(
+trade.symbol
+);
+
+}else if(trade.type==="crypto"){
 
 exit=
 await getCryptoCurrentPrice(
@@ -12396,7 +13991,7 @@ return `
 <div class="signal-pair">
 
 ${directionIcon}
-${trade.symbol}
+${trade.name||trade.symbol}${trade.source==="pocket"?" · PO":""}
 •
 ${trade.comboLabel||timeframeLabel(
 trade.interval
@@ -12526,7 +14121,7 @@ return `
 <div class="signal-pair">
 
 ${directionIcon}
-${trade.symbol}
+${trade.name||trade.symbol}${trade.source==="pocket"?" · PO":""}
 •
 ${trade.comboLabel||timeframeLabel(
 trade.interval
@@ -13123,8 +14718,8 @@ cards[index].source==="pocket";
 
 label.textContent=
 pocket
-?"Pocket Option":
-(cards[index].type==="forex"
+?"Pocket Option"
+:(cards[index].type==="forex"
 ?"Finnhub/Twelve Data"
 :"Binance");
 
@@ -13132,48 +14727,6 @@ label.classList.toggle(
 "pocket",
 pocket
 );
-
-}
-
-
-function toggleCardSource(index){
-
-if(!cards[index])
-return;
-
-cards[index].source=
-cards[index].source==="pocket"
-?"std"
-:"pocket";
-
-const btn=
-document.getElementById(
-`sourceBtn-${index}`
-);
-
-if(btn){
-
-btn.classList.toggle(
-"has-alert",
-cards[index].source==="pocket"
-);
-
-btn.title=
-cards[index].source==="pocket"
-?"Источник: Pocket Option"
-:"Источник: Binance/Finnhub/Twelve Data";
-
-}
-
-updateSourceLabel(index);
-
-if(cards[index].source==="pocket" && !poConnected){
-
-connectPocketOption();
-
-}
-
-loadSignal(index);
 
 }
 
@@ -13633,7 +15186,39 @@ document.getElementById(
 "backtestSymbolInput"
 ).value;
 
-const clean=
+const srcSel=
+document.getElementById("backtestSource");
+
+const pocket=
+!!(srcSel && srcSel.value==="pocket");
+
+let clean;
+let forex;
+let symbol;
+
+if(pocket){
+
+const asset=
+poResolveSymbol(rawInput);
+
+if(!asset){
+
+body.innerHTML=
+`<div class="empty">Не нашёл такую пару на Pocket Option. Выбери из списка под полем или подключись в «Настройки API».</div>`;
+
+poSuggest("backtest");
+
+return;
+
+}
+
+clean=asset.symbol;
+forex=true;
+symbol=asset.symbol;
+
+}else{
+
+clean=
 normalizeInput(rawInput);
 
 if(!clean){
@@ -13645,13 +15230,15 @@ return;
 
 }
 
-const forex=
+forex=
 isForexSymbol(clean);
 
-const symbol=
+symbol=
 forex
 ?normalizeForex(clean)
 :normalizeCrypto(clean);
+
+}
 
 body.innerHTML=
 `<div class="empty">Загружаю историю и считаю...</div>`;
@@ -13661,9 +15248,11 @@ let candles;
 try{
 
 candles=
-forex
+pocket
+?await getPocketOptionKlines(symbol,backtestSelectedTf,600)
+:(forex
 ?await getForexKlines(symbol,backtestSelectedTf,600)
-:await getCryptoKlines(symbol,backtestSelectedTf,600);
+:await getCryptoKlines(symbol,backtestSelectedTf,600));
 
 }catch(e){
 
@@ -14547,135 +16136,13 @@ renderJournalPairModal();
    чтобы сразу видеть, какой таймфрейм реально работает.
 ========================================================= */
 
-function computeTfStats(){
-
-const closed=
-trades.filter(
-t=>
-t.closed &&
-(t.result==="WIN" || t.result==="LOSS" || t.result==="FLAT")
-);
-
-const buckets={};
-
-closed.forEach(t=>{
-
-const tf=
-t.interval||"?";
-
-if(!buckets[tf]){
-
-buckets[tf]={
-wins:0,
-losses:0,
-flat:0
-};
-
-}
-
-if(t.result==="WIN")
-buckets[tf].wins++;
-else if(t.result==="LOSS")
-buckets[tf].losses++;
-else
-buckets[tf].flat++;
-
-});
-
-return Object.keys(buckets)
-.map(tf=>{
-
-const b=
-buckets[tf];
-
-const completed=
-b.wins+b.losses;
-
-const winrate=
-completed
-?Math.round(b.wins/completed*100)
-:0;
-
-return{
-
-tf,
-
-label:
-timeframeLabel(tf),
-
-total:
-b.wins+b.losses+b.flat,
-
-wins:b.wins,
-losses:b.losses,
-flat:b.flat,
-
-winrate
-
-};
-
-})
-.sort(
-(a,b)=>
-timeframeMinutes(a.tf)-
-timeframeMinutes(b.tf)
-);
-
-}
 
 
-function openTfStatsModal(){
-
-const body=
-document.getElementById(
-"tfStatsBody"
-);
-
-const stats=
-computeTfStats();
-
-if(!stats.length){
-
-body.innerHTML=
-`<div class="empty">Пока нет закрытых сделок для статистики по ТФ.</div>`;
-
-}else{
-
-body.innerHTML=
-stats.map(s=>{
-
-const cls=
-s.winrate>=55
-?"factor-stat-good"
-:s.winrate<=40
-?"factor-stat-bad"
-:"";
-
-return `
-<div class="factor-stat-item ${cls}">
-<span class="factor-stat-name">${s.label}</span>
-<span class="factor-stat-nums">${s.winrate}% • ✅${s.wins} ❌${s.losses} ⚪${s.flat}</span>
-</div>
-`;
-
-}).join("");
-
-}
-
-document.getElementById(
-"tfStatsModal"
-).classList.add("open");
-
-}
 
 
-function closeTfStatsModal(){
 
-document.getElementById(
-"tfStatsModal"
-).classList.remove("open");
 
-}
+
 
 
 /* =========================================================
@@ -15105,37 +16572,6 @@ renderSignals();
 
 
 /* =========================================================
-   RESIZE CHART
-========================================================= */
-
-window.addEventListener(
-"resize",
-()=>{
-
-setTimeout(()=>{
-
-document
-.querySelectorAll(".chart")
-.forEach(chart=>{
-
-const wrapper=
-chart.querySelector("div");
-
-if(wrapper){
-
-wrapper.style.width="100%";
-wrapper.style.height="100%";
-
-}
-
-});
-
-},100);
-
-});
-
-
-/* =========================================================
    ВОССТАНОВЛЕНИЕ
 ========================================================= */
 
@@ -15151,36 +16587,6 @@ saveTrades();
 
 }
 );
-
-
-/* =========================================================
-   SCREEN CHART ANALYZER — screenshot input / chart-only crop
-   Reuses calculateSignal() and current active strategy selection.
-   Pure WebView cannot capture another Android app's screen.
-========================================================= */
-let saImage=null,saSelection=null,saDrag=null,saLastCandles=null;
-function openScreenAnalyzer(){document.getElementById('screenAnalyzer').classList.add('open');saSetStatus(false,'График не обнаружен');}
-function closeScreenAnalyzer(){document.getElementById('screenAnalyzer').classList.remove('open');}
-function saSetStatus(found,message){const el=document.getElementById('saStatus');el.classList.toggle('found',!!found);el.textContent=(found?'🟢 ':'🔴 ')+message;}
-function saLoadImage(ev){const file=ev.target.files&&ev.target.files[0];if(!file)return;const url=URL.createObjectURL(file);const im=new Image();im.onload=()=>{saImage=im;saSelection=null;const c=document.getElementById('saCanvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(im,0,0);saSetStatus(false,'График не обнаружен — выдели область свечей');document.getElementById('saResult').textContent='Изображение загружено. Проведи пальцем по области графика, чтобы выделить её.';URL.revokeObjectURL(url);};im.onerror=()=>{saSetStatus(false,'Не удалось прочитать изображение');URL.revokeObjectURL(url);};im.src=url;}
-function saCanvasPoint(ev){const c=document.getElementById('saCanvas'),r=c.getBoundingClientRect();return{x:(ev.clientX-r.left)*c.width/r.width,y:(ev.clientY-r.top)*c.height/r.height};}
-(function(){const c=document.getElementById('saCanvas');c.addEventListener('pointerdown',e=>{if(!saImage)return;saDrag=saCanvasPoint(e);c.setPointerCapture(e.pointerId);});c.addEventListener('pointerup',e=>{if(!saDrag)return;const p=saCanvasPoint(e);saSelection={x:Math.min(p.x,saDrag.x),y:Math.min(p.y,saDrag.y),w:Math.abs(p.x-saDrag.x),h:Math.abs(p.y-saDrag.y)};saDrag=null;saDrawSelection();saSetStatus(false,'График не обнаружен — нажми «Анализировать график»');});})();
-function saDrawSelection(){if(!saImage)return;const c=document.getElementById('saCanvas'),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);ctx.drawImage(saImage,0,0);if(saSelection){ctx.save();ctx.strokeStyle='#ffd166';ctx.lineWidth=Math.max(2,c.width/400);ctx.setLineDash([8,5]);ctx.strokeRect(saSelection.x,saSelection.y,saSelection.w,saSelection.h);ctx.fillStyle='rgba(255,209,102,.08)';ctx.fillRect(saSelection.x,saSelection.y,saSelection.w,saSelection.h);ctx.restore();}}
-function saResetSelection(){saSelection=null;saLastCandles=null;if(saImage)saDrawSelection();saSetStatus(false,'График не обнаружен');document.getElementById('saResult').textContent='Выделение сброшено. Выдели только область свечного графика.';}
-function saAnalyzeSelection(){
- const out=document.getElementById('saResult');
- if(!saImage||!saSelection||saSelection.w<100||saSelection.h<60){saSetStatus(false,'График не обнаружен');out.textContent='Сначала загрузи скриншот и выдели прямоугольником область свечного графика.';return;}
- const c=document.createElement('canvas');c.width=Math.floor(saSelection.w);c.height=Math.floor(saSelection.h);const cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(saImage,saSelection.x,saSelection.y,saSelection.w,saSelection.h,0,0,c.width,c.height);const d=cx.getImageData(0,0,c.width,c.height).data;
- const bins=120, candles=[];let detected=0;const yToPrice=y=>100+(c.height-y)/c.height*10;
- for(let b=0;b<bins;b++){const x0=Math.floor(b*c.width/bins),x1=Math.max(x0+1,Math.floor((b+1)*c.width/bins));let minY=c.height,maxY=0,g=0,r=0,found=0;
-  for(let x=x0;x<x1;x++)for(let y=0;y<c.height;y++){const i=(y*c.width+x)*4,R=d[i],G=d[i+1],B=d[i+2];const green=G>85&&G>R*1.22&&G>B*1.05;const red=R>115&&R>G*1.25&&R>B*1.12;if(green||red){found++;if(green)g++;else r++;if(y<minY)minY=y;if(y>maxY)maxY=y;}}
-  if(found>=2&&maxY-minY>=2){detected++;const bull=g>=r;const top=yToPrice(minY),bottom=yToPrice(maxY);const span=Math.max(.015,top-bottom);const open=bull?bottom-span*.68:top-span*.68;const close=bull?top+span*.18:bottom-span*.18;const high=Math.max(top,open,close)+span*.08;const low=Math.min(bottom,open,close)-span*.08;candles.push({time:Math.floor(Date.now()/1000)-(bins-b)*60,open,high,low,close,volume:Math.max(1,found)});}
- }
- if(detected<25){saLastCandles=null;saSetStatus(false,'График не обнаружен');out.textContent='В выделенной области не удалось уверенно распознать свечи. Проверь, что выделен именно график, и попробуй скриншот с более чёткими зелёными/красными свечами.';return;}
- saSetStatus(true,'График обнаружен');saLastCandles=candles;
- if(candles.length<100){out.textContent='Область графика найдена, распознано примерно '+candles.length+' свечных столбцов. Для текущего движка CryptoScreen нужно не менее 100 свечей — сигнал не рассчитан (WAIT / недостаточно данных).';return;}
- const result=calculateSignal(candles);const direction=result.signal==='BUY'?'CALL':result.signal==='SELL'?'PUT':'WAIT';const names=(getActiveStrategies()||[]).join(', ');out.innerHTML='<b>Результат существующего движка:</b> '+direction+'<br>Оценка: '+Math.round(result.score||50)+'/100<br>Распознано свечей: '+candles.length+'<br>Активные стратегии: '+(names||'не определены')+'<br><span style="color:#9aa3ae">'+(result.info||'Решение рассчитано выбранными стратегиями')+'</span><br><small>Свечи восстановлены приблизительно по пикселям скриншота; это экспериментальная оценка, не точные котировки и не гарантия результата.</small>';
-}
 
 </script>
 
